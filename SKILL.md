@@ -1,0 +1,111 @@
+---
+name: statute-survey
+description: >-
+  Run a multi-jurisdiction survey of one statute type (e.g. public records, biometrics,
+  wiretapping). Retrieves statutory text official-source-first, checks whether each source
+  substantively supports the cited proposition, and outputs an unreachable-jurisdiction
+  triage block plus a confidence-scored results table with prominent source provenance.
+  Optionally emits a markdown brief for the html-explainer skill.
+user-invocable: true
+allowed-tools: Read, Write, Edit, WebSearch, WebFetch, AskUserQuestion
+---
+
+# statute-survey
+
+You are running a multi-jurisdiction statutory survey. The user already knows how to find
+citations (NCSL/IPP/RCFP-style 50-state surveys get those right). Your job is the part that
+is actually hard: **get the real statutory text and confirm it substantively supports what the
+user is citing it for**, jurisdiction by jurisdiction, then present it terse and action-first.
+
+The bottleneck is plumbing, not reasoning — official legislature sites and even free aggregators
+block headless access. So retrieval is official-source-first, falls back to a real browser, and
+records what it learns so the next run is faster.
+
+## When this skill applies
+- The user wants the same statute type mapped across many U.S. jurisdictions.
+- They have (or can get) a starting survey that supplies candidate citations.
+
+## When this skill does NOT apply
+- A single-jurisdiction question (just retrieve and read directly).
+- Case-law research (use CourtListener-based tools — this skill is statutes only).
+- Anything asking for a legal *opinion* or interpretation. This skill retrieves, verifies
+  substantive support, and tabulates. It does not opine on meaning or enforceability.
+
+## Inputs (ask upfront with AskUserQuestion — judgment, not a survey)
+1. **Topic** — what statute type? (e.g. public records, biometric privacy, wiretapping)
+2. **Universality** — does every jurisdiction have one (UNIVERSAL, e.g. public records) or do
+   some genuinely have none (PATCHWORK, e.g. biometrics, state health-privacy)? This governs how
+   a blank is read: for universal topics a blank is a gap to chase; for patchwork it may be a real
+   confirmed absence.
+3. **Starting sources** — which surveys do you have? Options: *I'll paste them* / *go find
+   authoritative ones for this domain* / *I have some, search anyway*.
+4. **Scope** — `50 + DC` (default) / `50 only` / `maximally inclusive (50 + DC + territories)`.
+5. **Output** — live table here / markdown file / both. (Ask now; follow-ups often precede
+   committing to a file.)
+
+## Workflow
+1. **Seed & cite-extract.** Ingest the provided surveys (or run a scoped WebSearch for authoritative
+   ones for this topic — e.g. the RCFP Open Government Guide for public records). Extract the
+   candidate citation per jurisdiction. Record the *set* of surveys consulted; these are rendered
+   ONCE at the front of the output as "Surveys relied on" — never repeated per row.
+2. **Retrieve, official-first.** For each jurisdiction, look it up in
+   [`reference/state-code-sources.md`](reference/state-code-sources.md). That digest gives a verified
+   official host and, for many states, a citation→URL **pattern**. Retrieval order:
+   - **Fast-path:** if a pattern exists, build the section URL from the cite and WebFetch it. This
+     skips a search. But a pattern is a **hint, not a guarantee** — if it 404s, returns empty, or the
+     page isn't the cited section, abandon it (and note the failure so the digest can be demoted).
+   - **Fallbacks, in order:** (a) site search on the official host; (b) Claude-in-Chrome MCP (a real
+     browser defeats `403`/JS-gate blocks — use directly for `Chrome-required` and `Lexis-routed` rows;
+     see [`reference/claude-in-chrome.md`](reference/claude-in-chrome.md) for the how-to); (c) a
+     trustworthy backup (Public.Law where covered, Justia/Cornell LII) — BACKUP only, never the sole cite.
+   - Only a URL a retrieval **actually succeeded on** may be recorded as the consulted deep link.
+   - For PATCHWORK topics, a diligent negative search → mark **confirmed absence**.
+3. **Substantive-support check.** Per jurisdiction, against the retrieved primary text, answer the
+   real question: *does this section actually support the proposition we're citing it for?* — not
+   merely "does the section exist" or "does the text string match." Watch for the insidious failure
+   modes in [`reference/confidence-rubric.md`](reference/confidence-rubric.md) (right cite but the
+   section supports something narrower/different; misleading paraphrase). Run this per-jurisdiction
+   and independently — check against the text, never model-vs-model.
+4. **Score** each jurisdiction High / Medium / Low per the rubric; every non-High row states its reason.
+5. **Residual triage.** Jurisdictions still unreachable for technical/blocking reasons go to the
+   top-of-output triage block (distinct from confirmed absence).
+6. **Emit** per the chosen output. If markdown, shape it for html-explainer (see below). Write back
+   to the digest anything learned about a site (access note, working URL pattern).
+
+## Output (terse, action-first — this is activity to be acted on)
+**1. Surveys relied on** — listed once, name + link.
+
+**2. Unreachable (N)** — count up top, then one line each: `ST · consulted link · one-line reason`.
+
+**3. Results table** — alphabetical by 2-letter abbreviation:
+
+| ST | Outcome | Source tier | Consulted deep link | Exact citation | Confidence | Notes |
+|----|---------|-------------|---------------------|----------------|------------|-------|
+
+- **Outcome**: `has` / `none` (confirmed absence) / `unknown` (also in triage block).
+- **Source tier**: `official` or `backup`.
+- **Consulted deep link**: the exact statute-section URL actually retrieved — not a survey, not a homepage.
+- **Confidence**: `High` / `Medium (reason)` / `Low (reason)`.
+
+## html-explainer handoff (optional side feature)
+When output = markdown, write a file with: YAML frontmatter (`title`, `topic`, `scope`, `date`,
+`audience`); an executive summary; a methodology section naming which surveys seeded it; the
+comparison table; per-jurisdiction `h3` sections; and a source registry with full inline URLs.
+Tag Low/Medium rows `[LOW-CONFIDENCE: reason]`. html-explainer *grounds in* this file (it is not a
+markdown→HTML converter) — the user invokes html-explainer separately and points it at the brief.
+
+## Edge cases
+- **Confirmed absence vs unreachable** are different and must not be conflated. Absence requires a
+  clean negative search and is only valid for PATCHWORK topics.
+- **Overlapping / related sub-statutes** (a main act plus scattered related sections): capture the
+  primary cite in the row, list related sections in Notes.
+- **Headless-hostile sites** (pre-flagged in the digest): go straight to Chrome; if Chrome isn't
+  connected, record a clean Unreachable entry rather than guessing.
+- **Westlaw**: only as an opt-in fallback for the residual. See
+  [`reference/chrome-extraction.md`](reference/chrome-extraction.md) and its TOS note.
+
+## What this skill does not do
+- No statutory interpretation or enforceability opinions.
+- No case law (statutes only).
+- No reliance on a backup/aggregator as the sole source for a High-confidence row.
+- No fabricated URLs or citations — if a source can't be reached, say so (Unreachable), don't invent.

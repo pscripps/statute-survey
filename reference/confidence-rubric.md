@@ -1,0 +1,47 @@
+# Confidence rubric
+
+Scores each jurisdiction row. Grounded in the legal-tech community's citation-hallucination
+taxonomy and "trust but verify" posture — there is no off-the-shelf statute-confidence rubric to
+lift wholesale, so this adapts the closest established practice. The governing principle, ported
+from cite-checking: **the nuance isn't whether the section exists — it's whether the section
+substantively supports the proposition you're citing it for.**
+
+## Tiers
+
+**High** — ALL of:
+- Retrieved from the **official** state code (not a backup/aggregator).
+- The section number/text **matches the citation** (verbatim sub-check passes).
+- The section **substantively supports** the proposition it's cited for.
+- Current / in-force (no unresolved amendment or effective-date question).
+
+**Medium** — substantive support holds, but one provenance/currency weakness:
+- Official source was down/blocked and the section was confirmed via a **trustworthy backup**
+  (Justia, Cornell LII), OR
+- Minor effective-date / recent-amendment ambiguity that doesn't change the substance.
+- State the specific weakness in the row.
+
+**Low** — any of:
+- Official source inaccessible and **only** an aggregator was available.
+- **Cite / section mismatch** (the citation points somewhere other than the supporting text).
+- The section **supports something narrower or different** than what it's cited for — the insidious
+  case below. Text matched, support did not.
+- A **confirmed absence** asserted without a clean negative search.
+- State the specific reason in the row.
+
+## The failure modes to catch (statute analogs of the 8-type cite taxonomy)
+Ranked roughly easiest → hardest to detect. The dangerous ones are at the bottom.
+1. **Fabricated cite** — section doesn't exist. (Easy; never let this reach the table.)
+2. **Right number, wrong code** — e.g. a Penal vs Government Code mix-up.
+3. **Right code, wrong section number.**
+4. **Conflated provisions** — two real sections mashed into one claim.
+5. **Correct law, invented sub-section/clause** — the clause cited isn't in the section.
+6. **Real section, misstated effect** — the section is real but does something other than claimed.
+7. **Misleading paraphrase** — summary subtly rewrites what the statute says.
+8. **Superseded/repealed text treated as current** — right text, wrong point in time.
+
+Types 5–8 are why "string matches" ≠ "High." The substantive-support check exists to catch them.
+
+## Calibration sanity check
+Across a real run, expect a spread — mostly High on universal topics with good official sites,
+a handful of Medium/Low concentrated in the headless-hostile jurisdictions and fast-moving areas.
+If everything scores High, the substantive-support check probably isn't actually running.
