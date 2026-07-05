@@ -41,6 +41,14 @@ Ranked roughly easiest → hardest to detect. The dangerous ones are at the bott
 
 Types 5–8 are why "string matches" ≠ "High." The substantive-support check exists to catch them.
 
+## When the statute face is not the operative rule (coding surveys)
+The eight modes above are about representing the *statute* faithfully. A different divergence a High
+score does not catch: the section is retrieved and read correctly, but controlling case law construes
+it against its plain words, so the real operative rule differs from the text (a one-party-on-its-face
+statute that courts read all-party). When a survey codes, this must be surfaced — never coded
+silently from the face. The compact decision format and the sourced-or-UNVERIFIED rule for case law:
+[reference/coding-surveys.md](reference/coding-surveys.md).
+
 ## Calibration sanity check
 Across a real run, expect a spread — mostly High on universal topics with good official sites,
 a handful of Medium/Low concentrated in the headless-hostile jurisdictions and fast-moving areas.

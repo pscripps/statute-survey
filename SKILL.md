@@ -27,20 +27,27 @@ records what it learns so the next run is faster.
 
 ## When this skill does NOT apply
 - A single-jurisdiction question (just retrieve and read directly).
-- Case-law research (use CourtListener-based tools — this skill is statutes only).
-- Anything asking for a legal *opinion* or interpretation. This skill retrieves, verifies
-  substantive support, and tabulates. It does not opine on meaning or enforceability.
+- Free-standing case-law research (use CourtListener-based tools). This skill is statutes-first: even
+  in coding mode it does not research case law as a product — it *surfaces* a flagged/known
+  statute-vs-case-law divergence for a decision (sourced or UNVERIFIED), never opines on it.
+- Anything asking for a legal *opinion* or enforceability call. Retrieve-only mode retrieves,
+  verifies, and tabulates. Interpret-and-code mode assigns a category *from the statutory text* and
+  *surfaces* the genuine judgment calls — it still does not opine on meaning or enforceability.
 
 ## Inputs (ask upfront with AskUserQuestion — judgment, not a survey)
 1. **Topic** — what statute type? (e.g. public records, biometric privacy, wiretapping)
-2. **Universality** — does every jurisdiction have one (UNIVERSAL, e.g. public records) or do
+2. **Mode** — *retrieve-only* (map, verify, tabulate — the default) or *interpret-and-code* (assign
+   each jurisdiction a category per dimension, e.g. one-party vs all-party consent)? Coding loads
+   [`reference/coding-surveys.md`](reference/coding-surveys.md) and applies its done-gates + decision
+   format; retrieve-only skips all of that.
+3. **Universality** — does every jurisdiction have one (UNIVERSAL, e.g. public records) or do
    some genuinely have none (PATCHWORK, e.g. biometrics, state health-privacy)? This governs how
    a blank is read: for universal topics a blank is a gap to chase; for patchwork it may be a real
    confirmed absence.
-3. **Starting sources** — which surveys do you have? Options: *I'll paste them* / *go find
+4. **Starting sources** — which surveys do you have? Options: *I'll paste them* / *go find
    authoritative ones for this domain* / *I have some, search anyway*.
-4. **Scope** — `50 + DC` (default) / `50 only` / `maximally inclusive (50 + DC + territories)`.
-5. **Output** — live table here / markdown file / both. (Ask now; follow-ups often precede
+5. **Scope** — `50 + DC` (default) / `50 only` / `maximally inclusive (50 + DC + territories)`.
+6. **Output** — live table here / markdown file / both. (Ask now; follow-ups often precede
    committing to a file.)
 
 ## Workflow
@@ -72,7 +79,21 @@ records what it learns so the next run is faster.
 6. **Emit** per the chosen output. If markdown, shape it for html-explainer (see below). Write back
    to the digest anything learned about a site (access note, working URL pattern).
 
+## When the survey codes/interprets (interpret-and-code mode)
+Some surveys go past mapping and assign each jurisdiction a **category per dimension** (e.g. one-party
+vs all-party consent). That crosses into interpretation and needs structure the retrieve-only core
+lacks: coding every value against a verbatim quote, knowing when coding is *done*, and surfacing the
+judgment calls compactly instead of as prose at the end. Two done-gates say a phase finished —
+**containment** (every value backed by a verbatim quote from the retrieved text) and **coverage**
+(every required dimension filled or an explicit unknown). Genuine calls go in a front-loaded
+**Decisions needed (N)** block, each in plain language with every fact — statute text and case law —
+carrying a real link or a UNVERIFIED flag. Full spec, triage triggers, and the decision format:
+[`reference/coding-surveys.md`](reference/coding-surveys.md).
+
 ## Output (terse, action-first — this is activity to be acted on)
+*Interpret-and-code mode prepends a front-loaded **Decisions needed (N)** block above everything below
+— see [`reference/coding-surveys.md`](reference/coding-surveys.md).*
+
 **1. Surveys relied on** — listed once, name + link.
 
 **2. Unreachable (N)** — count up top, then one line each: `ST · consulted link · one-line reason`.
@@ -105,7 +126,9 @@ markdown→HTML converter) — the user invokes html-explainer separately and po
   [`reference/chrome-extraction.md`](reference/chrome-extraction.md) and its TOS note.
 
 ## What this skill does not do
-- No statutory interpretation or enforceability opinions.
-- No case law (statutes only).
+- No free-standing legal opinions or enforceability calls. Coding mode assigns categories from the
+  text and *surfaces* judgment calls; it never decides the hard call for you.
+- No case-law research as a product (statutes-first). A flagged/known statute-vs-case-law divergence
+  is surfaced with a real source link or marked UNVERIFIED — never asserted on the model's word.
 - No reliance on a backup/aggregator as the sole source for a High-confidence row.
 - No fabricated URLs or citations — if a source can't be reached, say so (Unreachable), don't invent.
