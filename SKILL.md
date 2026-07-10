@@ -58,6 +58,15 @@ records what it learns so the next run is faster.
 2. **Retrieve, official-first.** For each jurisdiction, look it up in
    [`reference/state-code-sources.md`](reference/state-code-sources.md). That digest gives a verified
    official host and, for many states, a citation→URL **pattern**. Retrieval order:
+   - **Chrome pre-flight (hard gate):** if scope includes any `Chrome-required`/`Lexis-routed`
+     state, verify the Chrome MCP responds (one tabs-context call) BEFORE starting. Down → STOP and
+     ask; proceeding without it is the user's explicit choice, and every affected state becomes
+     `unknown (not retrieved)` in triage. Never proceed silently.
+   - **Consult the fetch log; never repeat a failure.** Where the project keeps a retrieval log
+     (regime-atlas: `logs/fetch-log.jsonl` — scripts log automatically; log Chrome dead-ends via
+     `scripts/fetchlog.py`), read the digest rows for in-scope states plus the log tail at run
+     start, and check the log before each attempt. A (state, url, method) tuple that failed this
+     run is dead — move to the next fallback tier. Cross-run retries only via the digest's re-test rule.
    - **Fast-path:** if a pattern exists, build the section URL from the cite and WebFetch it. This
      skips a search. But a pattern is a **hint, not a guarantee** — if it 404s, returns empty, or the
      page isn't the cited section, abandon it (and note the failure so the digest can be demoted).
@@ -66,6 +75,11 @@ records what it learns so the next run is faster.
      see [`reference/claude-in-chrome.md`](reference/claude-in-chrome.md) for the how-to); (c) a
      trustworthy backup (Public.Law where covered, Justia/Cornell LII) — BACKUP only, never the sole cite.
    - Only a URL a retrieval **actually succeeded on** may be recorded as the consulted deep link.
+   - **PDF sources:** never hand-parse PDF bytes or write a parser — use the project's fetch tooling
+     (`fetch-snapshot.py --pdf`) or `pdftotext` directly; Chrome as last resort.
+   - **Codified text only:** never capture or code from a session law / bill (amendment markups,
+     enacting clauses). The fetch tooling refuses marker text; an enacted-not-yet-codified act is a
+     flagged gap with its effective date, never a coded value.
    - For PATCHWORK topics, a diligent negative search → mark **confirmed absence**.
 3. **Substantive-support check.** Per jurisdiction, against the retrieved primary text, answer the
    real question: *does this section actually support the proposition we're citing it for?* — not
@@ -76,8 +90,13 @@ records what it learns so the next run is faster.
 4. **Score** each jurisdiction High / Medium / Low per the rubric; every non-High row states its reason.
 5. **Residual triage.** Jurisdictions still unreachable for technical/blocking reasons go to the
    top-of-output triage block (distinct from confirmed absence).
-6. **Emit** per the chosen output. If markdown, shape it for html-explainer (see below). Write back
-   to the digest anything learned about a site (access note, working URL pattern).
+6. **Emit** per the chosen output. Draft every reader-facing word per
+   [`reference/copy-standards.md`](reference/copy-standards.md) — voice routing, canonical
+   phrasings, absence vocabulary, and the hard bans live there. If markdown, shape it for
+   html-explainer (see below).
+7. **Digest rollup (done-gate).** Distill the run's fetch-log outcomes into the digest: promote or
+   demote access notes, update patterns and last-verified for every site touched. The run is not
+   done until the digest reflects what the run learned.
 
 ## When the survey codes/interprets (interpret-and-code mode)
 Some surveys go past mapping and assign each jurisdiction a **category per dimension** (e.g. one-party
@@ -108,12 +127,19 @@ carrying a real link or a UNVERIFIED flag. Full spec, triage triggers, and the d
 - **Consulted deep link**: the exact statute-section URL actually retrieved — not a survey, not a homepage.
 - **Confidence**: `High` / `Medium (reason)` / `Low (reason)`.
 
-## html-explainer handoff (optional side feature)
-When output = markdown, write a file with: YAML frontmatter (`title`, `topic`, `scope`, `date`,
-`audience`); an executive summary; a methodology section naming which surveys seeded it; the
-comparison table; per-jurisdiction `h3` sections; and a source registry with full inline URLs.
-Tag Low/Medium rows `[LOW-CONFIDENCE: reason]`. html-explainer *grounds in* this file (it is not a
-markdown→HTML converter) — the user invokes html-explainer separately and points it at the brief.
+## Frontend handoff
+**The frontend is a form to fill, not a thing to design.** When the target is a template-driven
+pipeline (regime-atlas), never generate or hand-edit HTML/JS: the mutable surfaces are the regime
+data JSON, the registry entry, and the doctrine file — then run the project's build. Templates are
+hash-pinned; the build fails if they were touched. Structural change is limited to what the data
+dictates (tile counts, column names — via the registry, never the markup).
+
+**html-explainer (optional side feature).** When output = markdown, write a file with: YAML
+frontmatter (`title`, `topic`, `scope`, `date`, `audience`); an executive summary; a methodology
+section naming which surveys seeded it; the comparison table; per-jurisdiction `h3` sections; and a
+source registry with full inline URLs. Tag Low/Medium rows `[LOW-CONFIDENCE: reason]`.
+html-explainer *grounds in* this file (it is not a markdown→HTML converter) — the user invokes
+html-explainer separately and points it at the brief.
 
 ## Edge cases
 - **Confirmed absence vs unreachable** are different and must not be conflated. Absence requires a

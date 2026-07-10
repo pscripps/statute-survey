@@ -15,9 +15,15 @@ state's code, not just the public-records statutes they were derived from.
 > (3) a trustworthy backup (Justia/Cornell LII) as a non-sole source. Never present a pattern-built
 > URL as the consulted deep link unless a retrieval actually succeeded on it.
 >
-> **Maintenance:** each run overwrites the access note / pattern / last-verified for sites it touched
-> (promote `host-known` → `pattern-verified` once a pattern actually returns the right section, or
-> demote to `Chrome-required` on failure). Per-site format-prediction beyond a single pattern is deferred.
+> **Maintenance (end-of-run checklist - the run is not done until this is done):**
+> 1. Read the run's fetch log (regime-atlas: `logs/fetch-log.jsonl`) - it is the evidence this
+>    digest distills; every attempt, success and failure, is a line there.
+> 2. For each state touched, compare the log's outcomes to the row: promote (`host-known` →
+>    `pattern-verified` once a pattern actually returned the right section) or demote (to
+>    `Chrome-required` on failure).
+> 3. Update the access note / pattern / last-verified for every promoted or demoted row.
+>
+> Per-site format-prediction beyond a single pattern is deferred.
 >
 > **Re-test rule (don't overcook a stale verdict).** An access note is a snapshot — sites get
 > rebuilt. Before relying on a *difficult* row (`Chrome-required` / `PDF` / `stale-link` /

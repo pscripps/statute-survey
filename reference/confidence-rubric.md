@@ -37,7 +37,9 @@ Ranked roughly easiest → hardest to detect. The dangerous ones are at the bott
 5. **Correct law, invented sub-section/clause** — the clause cited isn't in the section.
 6. **Real section, misstated effect** — the section is real but does something other than claimed.
 7. **Misleading paraphrase** — summary subtly rewrites what the statute says.
-8. **Superseded/repealed text treated as current** — right text, wrong point in time.
+8. **Superseded/repealed text treated as current** — right text, wrong point in time. Includes the
+   reverse: session-law/bill text (amendment markups, enacted-not-yet-codified acts) treated as the
+   codified statute — code only from codified text; a pending codification is a flagged gap.
 
 Types 5–8 are why "string matches" ≠ "High." The substantive-support check exists to catch them.
 

@@ -24,15 +24,19 @@ No verbatim quote -> the cell is not coded. It is either a retrieval gap to clos
 
 ## Done-gates (how the skill knows a phase is finished)
 Two checks. They are the completion signal - do not surface or emit until both pass. If the project
-has tooling for them (e.g. a build/verify script), use it; otherwise apply them directly.
+has tooling for them, use it (regime-atlas: `build.py check` runs containment plus the quality
+gates - vocabulary, label conformity, quote completeness, meta-ban, cite grounding, voice lint;
+`build.py coverage` runs the coverage gate); otherwise apply them directly.
 
 **1. Containment (a cell is done).** Every coded value is backed by a verbatim quote that appears as
 an exact substring of the retrieved text for that section. If you cannot quote it, you have not
 retrieved enough to code it. Quick direct check: `grep -F "<quote>" <retrieved-text-file>` must hit.
-- **Fetch definitions first.** If a dimension turns on a defined term (e.g. whether "oral
-  communication" carries an expectation-of-privacy clause), fetch and quote the definitions section
-  *before* coding that cell. A value inferred from a definition you never retrieved is a gap, not a
-  code - this is the failure that mis-coded several states in the wiretapping run.
+- **Fetch definitions first (hard gate).** If a dimension turns on a defined term (e.g. whether
+  "oral communication" carries an expectation-of-privacy clause), the cell may not be coded until
+  the definitions section is a frozen snapshot. Unobtainable -> the cell is `unknown (not
+  retrieved)` plus a triage line - never a silent code. A value inferred from a definition you
+  never retrieved is a gap, not a code - this is the failure that mis-coded several states in the
+  wiretapping run.
 
 **2. Coverage (the survey is done).** Every required dimension for every in-scope jurisdiction is
 either a real value (with quote) or an explicit, searched `unknown`/absence. No blanks. Clean
@@ -126,7 +130,7 @@ Your call:
 - **Statute-first.** Code the statute's own rule; a case-law shift is *surfaced* (trigger b), not
   silently coded into the value.
 
-## Scaling a large coded survey (token-tiered, optional)
+## Scaling a large coded survey (token-tiered; the default at 50-state scale)
 For a full 50-state coded survey, divide the work by cost, not evenly:
 - **Retrieval** is mechanical - fan it out across cheap, parallel agents, batched by access tier
   (headless / PDF / Chrome-required), each freezing verbatim snapshots.
@@ -136,4 +140,4 @@ For a full 50-state coded survey, divide the work by cost, not evenly:
   coverage failure surfaces early.
 - **A targeted definitions-fetch pass** closes the gaps the first retrieval skipped (see gate 1).
 
-This is a cost-efficiency pattern, not a requirement - a smaller survey can code in a single pass.
+A smaller survey can code in a single pass; at 50-state scale, tier-batched fan-out is the default.
