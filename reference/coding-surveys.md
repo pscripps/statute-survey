@@ -119,7 +119,8 @@ Your call:
 
 ## Interpretation principles (draw the value from the text, do not compute it)
 - **Code the operative prohibition, not the purpose clause.** The category comes from the section a
-  person is actually prosecuted or sued under, not a findings/policy preamble.
+  person is actually prosecuted or sued under, not a findings/policy preamble. The same rule governs
+  the finding's prose: never open with the preamble's civics (see copy-standards.md, hard bans).
 - **Read the terms of art precisely.** "Party"/"participant" vs "person not present"; "oral" vs
   "wire" vs "electronic"; "private"/"confidential" as a limiting term. The value turns on these, not
   on the survey's label.

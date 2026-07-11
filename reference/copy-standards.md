@@ -37,6 +37,11 @@ Sync rule: these strings are defined HERE; `template/core.js` (the ABSENT map) a
 vocabulary gate) implement them. Change them in all three places or not at all.
 
 ## Hard bans
+- **State the rule, never the civics.** Never open or pad a finding with purpose/policy-preamble
+  framing ("Open government keeps a democracy accountable" is the canonical violation, from the AR
+  public-records run). Describe the operative provision only. Where a declaration section IS the
+  coded content (a construction rule courts apply), report it attributed and tight ("The statute
+  declares...") and anchor the quote to the operative sentence, not the civics.
 - **No meta-commentary about the interface.** Reader copy delivers the finding, never the mechanics
   of the display ("each tile-cartogram encodes one axis" is the canonical violation). The build
   greps for the tells.
