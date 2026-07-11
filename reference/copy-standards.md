@@ -15,7 +15,18 @@ the drafting rules that keep output from ever hitting those gates.
   practiced-emptiness-design README "Content fundamentals": sentence case everywhere, no emoji,
   plain language at every level.
 - **Pre-ship:** run `~/.claude/voice/voice_lint.sh` over the emitted brief and resolve FAILs
-  (WARN/DRAFT are advisory).
+  (WARN/DRAFT are advisory). When the survey ships as HTML, also run
+  `node ~/.claude/skills/html-explainer/scripts/copy-lint.mjs <page.html> --voice` on the built
+  page — FAIL blocks (it catches page self-description and interface meta-commentary, the tells
+  this file bans, mechanically). JS-rendered pages (regime-atlas) use their own data gate instead.
+
+## Re-drafting (voice iterations reorganize words, never substance)
+Re-drafts work FROM the cell's claims bundle - the atomic facts extracted from the quotes at
+coding time. Reorganize freely; the build re-checks the prose contract on every edit: a checkable
+token (number, $ amount, penalty class, day-count) that appears in no claim, or a claim token
+dropped from the finding, HOLDS that state's row until fixed. Presence is not support (the tether
+proves the shown text carries the tokens, not entailment) - the qualitative residue is governed by
+quote-first drafting and the canonical rows below, not a fake gate.
 
 ## Canonical phrasing (one requirement, one sentence)
 Semantically identical requirements are stated in identical words across every state. Build from

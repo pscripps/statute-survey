@@ -10,6 +10,13 @@ the block alone, in plain language, with every fact - statute text and case law 
 verifiable link, never the model's say-so.**
 
 ## The coded cell
+**Coding order is quote -> claims -> prose.** Select the operative text first; write the claims
+bundle (short atomic assertions, one fact each) FROM the quotes; then draft the finding/value from
+the bundle alone. The snapshot chooses quotes - it never drafts prose. A specific you cannot tether
+to a visible quote at write time does not get written; a derived legal conclusion (five-year
+maximum graded as felony) is a claim with a `derived` note, never a bare assertion. The full
+lifecycle with each step's check: [entry-lifecycle.md](entry-lifecycle.md).
+
 Each jurisdiction gets one cell per dimension. A cell is done only when it carries:
 - **category value** - the plain answer for that dimension (the reader-facing label).
 - **verbatim quote** - the operative words, copied as an exact substring of the retrieved primary

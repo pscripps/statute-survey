@@ -51,6 +51,8 @@ records what it learns so the next run is faster.
    committing to a file.)
 
 ## Workflow
+*End-to-end map with every artifact and its check:
+[`reference/entry-lifecycle.md`](reference/entry-lifecycle.md) — read it before a coded survey.*
 1. **Seed & cite-extract.** Ingest the provided surveys (or run a scoped WebSearch for authoritative
    ones for this topic — e.g. the RCFP Open Government Guide for public records). Extract the
    candidate citation per jurisdiction. Record the *set* of surveys consulted; these are rendered
