@@ -49,6 +49,11 @@ records what it learns so the next run is faster.
 5. **Scope** — `50 + DC` (default) / `50 only` / `maximally inclusive (50 + DC + territories)`.
 6. **Output** — live table here / markdown file / both. (Ask now; follow-ups often precede
    committing to a file.)
+7. **Dimension registry (coded surveys only)** - the closed set of dimensions, each carrying the
+   one-line question it answers (categories where fixed). None exists -> author it now and get it
+   ratified before any cell is coded; then instantiate the standard project layout
+   ([`reference/project-structure.md`](reference/project-structure.md)) before retrieval starts.
+   A new dimension mid-run is a registry change, never an inline invention.
 
 ## Workflow
 *End-to-end map with every artifact and its check:
@@ -104,9 +109,10 @@ records what it learns so the next run is faster.
 Some surveys go past mapping and assign each jurisdiction a **category per dimension** (e.g. one-party
 vs all-party consent). That crosses into interpretation and needs structure the retrieve-only core
 lacks: coding every value against a verbatim quote, knowing when coding is *done*, and surfacing the
-judgment calls compactly instead of as prose at the end. Two done-gates say a phase finished —
-**containment** (every value backed by a verbatim quote from the retrieved text) and **coverage**
-(every required dimension filled or an explicit unknown). Genuine calls go in a front-loaded
+judgment calls compactly instead of as prose at the end. Three done-gates say a phase finished —
+**containment** (every value backed by a verbatim quote from the retrieved text), **dimension fit**
+(the quote answers the dimension's registry question, not merely present near the topic), and
+**coverage** (every required dimension filled or an explicit unknown). Genuine calls go in a front-loaded
 **Decisions needed (N)** block, each in plain language with every fact — statute text and case law —
 carrying a real link or a UNVERIFIED flag. Full spec, triage triggers, and the decision format:
 [`reference/coding-surveys.md`](reference/coding-surveys.md).
@@ -132,9 +138,13 @@ carrying a real link or a UNVERIFIED flag. Full spec, triage triggers, and the d
 ## Frontend handoff
 **The frontend is a form to fill, not a thing to design.** When the target is a template-driven
 pipeline (regime-atlas), never generate or hand-edit HTML/JS: the mutable surfaces are the regime
-data JSON, the registry entry, and the doctrine file — then run the project's build. Templates are
-hash-pinned; the build fails if they were touched. Structural change is limited to what the data
-dictates (tile counts, column names — via the registry, never the markup).
+data JSON - entered only through the project's emission script (regime-atlas:
+`scripts/make-cells.py`, which refuses unverbatim quotes), never authored directly - the registry
+entry, and the doctrine file — then run the project's build. Templates are hash-pinned; the build
+fails if they were touched. Structural change is limited to what the data dictates (tile counts,
+column names — via the registry, never the markup). Display buckets are a registry-defined
+mapping emitted by the build - never a separate categorization script over prose. Project layout
+standard: [`reference/project-structure.md`](reference/project-structure.md).
 
 **html-explainer (optional side feature).** When output = markdown, write a file with: YAML
 frontmatter (`title`, `topic`, `scope`, `date`, `audience`); an executive summary; a methodology

@@ -9,6 +9,21 @@ The one rule that governs everything here: **a surfaced decision must let a real
 the block alone, in plain language, with every fact - statute text and case law alike - backed by a
 verifiable link, never the model's say-so.**
 
+## The dimension registry (author it before coding anything)
+A coded survey runs on a closed dimension set, authored at intake (SKILL.md input 7) and
+ratified pattern-level (entry-lifecycle step 5). Each dimension carries `id`, `label`, `tier`,
+the one-line **question** it answers, and - where categories are fixed - `categories` with
+`{label, role, value_regex?, text_signatures?}`. Field shape + reference implementation:
+[project-structure.md](project-structure.md) and regime-atlas `data/regime-registry.json`.
+
+**The filing rule: a quote files under the dimension whose question it answers.** A quote that
+defines a term, names who is covered or bound, or sets scope answers a scope-type question -
+never a use/retention/sharing question, however close it sits to that topic in the statute.
+(Canonical violation, ALPR run: "means any lawfully established department, agency or
+entity..." - a who-is-covered definition - filed under `permitted_use` in three cells; every
+presence gate passed and the table asserted the wrong thing.) A quote no dimension fits is a
+registry change via ratification - never an inline invention, never a new free-form key.
+
 ## The coded cell
 **Coding order is quote -> claims -> prose.** Select the operative text first; write the claims
 bundle (short atomic assertions, one fact each) FROM the quotes; then draft the finding/value from
@@ -30,10 +45,12 @@ No verbatim quote -> the cell is not coded. It is either a retrieval gap to clos
 `unknown` - never a guess dressed as a value.
 
 ## Done-gates (how the skill knows a phase is finished)
-Two checks. They are the completion signal - do not surface or emit until both pass. If the project
-has tooling for them, use it (regime-atlas: `build.py check` runs containment plus the quality
-gates - vocabulary, label conformity, quote completeness, meta-ban, cite grounding, voice lint;
-`build.py coverage` runs the coverage gate); otherwise apply them directly.
+Three checks. They are the completion signal - do not surface or emit until all pass. If the
+project has tooling for them, use it (regime-atlas: drafts enter the data ONLY through
+`scripts/make-cells.py`, which re-runs containment at ingestion; `build.py check` runs
+containment plus the quality gates - vocabulary, label/category conformity, quote completeness,
+meta-ban, cite grounding, voice lint; `build.py coverage` runs the coverage gate); otherwise
+apply them directly.
 
 **1. Containment (a cell is done).** Every coded value is backed by a verbatim quote that appears as
 an exact substring of the retrieved text for that section. If you cannot quote it, you have not
@@ -45,7 +62,16 @@ retrieved enough to code it. Quick direct check: `grep -F "<quote>" <retrieved-t
   never retrieved is a gap, not a code - this is the failure that mis-coded several states in the
   wiretapping run.
 
-**2. Coverage (the survey is done).** Every required dimension for every in-scope jurisdiction is
+**2. Dimension fit (the cell is in the right column).** The quote must ANSWER the dimension's
+question, not merely appear in or near text about the topic. Mechanical floor, where the
+registry authors it: the value conforms to the dimension's categories (label byte-match or
+`value_regex` - `build.py check`), and a category's `text_signatures`, where present, appear in
+the operative quote. Self-check at write time, always: *does this quote answer this dimension's
+question, or does it merely appear in a section about it?* A definition ("means...") answers a
+scope question, never a use question. A misfit re-files to the dimension whose question it
+answers (auto-resolved, logged); a quote no dimension fits is a registry change - trigger (e).
+
+**3. Coverage (the survey is done).** Every required dimension for every in-scope jurisdiction is
 either a real value (with quote) or an explicit, searched `unknown`/absence. No blanks. Clean
 coverage is the signal that coding is complete and ready to surface.
 

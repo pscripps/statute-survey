@@ -28,7 +28,7 @@ substantively supports the proposition you're citing it for.**
 - A **confirmed absence** asserted without a clean negative search.
 - State the specific reason in the row.
 
-## The failure modes to catch (statute analogs of the 8-type cite taxonomy)
+## The failure modes to catch (statute analogs of the 8-type cite taxonomy, plus one of our own)
 Ranked roughly easiest → hardest to detect. The dangerous ones are at the bottom.
 1. **Fabricated cite** — section doesn't exist. (Easy; never let this reach the table.)
 2. **Right number, wrong code** — e.g. a Penal vs Government Code mix-up.
@@ -41,7 +41,14 @@ Ranked roughly easiest → hardest to detect. The dangerous ones are at the bott
    reverse: session-law/bill text (amendment markups, enacted-not-yet-codified acts) treated as the
    codified statute — code only from codified text; a pending codification is a flagged gap.
 
+9. **Right quote, wrong column** (coding surveys) - the quote is real, verbatim, and faithful to
+   the statute, but filed under a dimension whose question it does not answer (a who-is-covered
+   definition filed as a permitted-use answer), so the table asserts the wrong thing while every
+   presence check passes. Invisible to modes 1-8 and to substantive support; caught only by the
+   dimension-fit gate (coding-surveys done-gate 2).
+
 Types 5–8 are why "string matches" ≠ "High." The substantive-support check exists to catch them.
+Type 9 is why "every quote verifies" ≠ "the table is right" - fit is checked per column, not per quote.
 
 ## When the statute face is not the operative rule (coding surveys)
 The eight modes above are about representing the *statute* faithfully. A different divergence a High

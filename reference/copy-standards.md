@@ -45,7 +45,11 @@ and it stays canonical thereafter. Per-regime canonical rows are mirrored into t
 | Awaiting judgment | `unknown` + `reason: not_assessed` | Pending review | Never rendered as a finding - a work-queue state the coverage report surfaces until a review loop or a human clears it. |
 
 Sync rule: these strings are defined HERE; `template/core.js` (the ABSENT map) and `build.py` (the
-vocabulary gate) implement them. Change them in all three places or not at all.
+vocabulary gate) implement them. Change them in all three places or not at all. The same
+define-once rule governs display categories and buckets: they are registry entries (labels,
+`value_regex`, bucket mappings) enforced by the build and consumed by the template - never
+computed by a separate categorization script over prose (canonical violation: the ALPR run's
+`categorize.py`, a regex over finding text with a default arm).
 
 ## Hard bans
 - **State the rule, never the civics.** Never open or pad a finding with purpose/policy-preamble
