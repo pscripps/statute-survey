@@ -133,8 +133,8 @@ class Pipeline(unittest.TestCase):
 
     def test_cap(self):
         """spec: Hard caps and single-state execution #1"""
-        states = ["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY", "IL"]
-        for limit in [10, 11]:
+        states = sorted(load_routes()) + ["DC"]
+        for limit in [50, 51]:
             with self.assertRaisesRegex(ValueError, "cap"):
                 self.execute(states, max_states=limit)
         self.assertFalse(self.db.exists())
@@ -379,14 +379,16 @@ class Pipeline(unittest.TestCase):
     def test_timeout_and_cumulative_cap(self):
         """spec: Hard caps and single-state execution #1"""
         self.client.discover_state.side_effect = runner.StateDeadlineExpired("deadline")
-        self.assertEqual(
-            self.execute(["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY"])[
-                "counts"
-            ],
-            {"timeout": 9, "blocked_needs_browser": 1},
-        )
-        with self.assertRaisesRegex(ValueError, "cumulative"):
-            self.execute(["IL"])
+        with patch.object(runner.C, "APPROVED_TOTAL_STATE_CAP", 10):
+            self.assertEqual(
+                self.execute(
+                    ["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY"],
+                    max_states=10,
+                )["counts"],
+                {"timeout": 9, "blocked_needs_browser": 1},
+            )
+            with self.assertRaisesRegex(ValueError, "cumulative"):
+                self.execute(["IL"], max_states=10)
         with closing(sqlite3.connect(self.db)) as conn:
             self.assertEqual(conn.execute("select count(*) from runs").fetchone()[0], 1)
 

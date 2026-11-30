@@ -18,8 +18,8 @@ The pipeline rejects vague, broad common-law, or single-state prompts before any
 3. `"does Washington have a privacy law?"` -> rejected as a single-state query.
 
 ### Hard caps and single-state execution
-Python enforces an in-code 10-state calibration cap, per-state timeouts, and a cross-process lock so strictly 1 state runs at a time with SQLite checkpointing.
-1. A run requesting 11 states -> refused before any network call or database write.
+Python enforces an in-code 50-state cap, per-state timeouts, and a cross-process lock so strictly 1 state runs at a time with SQLite checkpointing.
+1. A run requesting 51 states -> refused before any network call or database write.
 2. Two runner processes targeting the same database directory -> second process exits immediately with a concurrency lock error.
 
 ### Official-text snapshot capture and usability gate
