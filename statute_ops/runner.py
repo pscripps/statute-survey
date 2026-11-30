@@ -5,6 +5,7 @@ import os
 import signal
 import sqlite3
 import subprocess
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from . import constants as C
 from .codex_client import CodexClient, SearchlessDiscoveryError
 from .db import SurveyDB
 from .intake import ResearchBrief, build_locked_brief
-from .report import export_json, format_report, summarize_db
+from .report import export_json, export_markdown, format_report, summarize_db
 from .snapshot import RestrictedRedirect, SnapshotFetcher
 from .sources import is_lexis_gated, is_official_url, load_routes
 from .validate import validate_row
@@ -94,7 +95,7 @@ def process_state(state, brief, client, fetcher, db):
         return "blocked_needs_browser", {"reason": "Interactive publisher route"}
     feedback = None
     absence_notes = []
-    blocked = False
+    restricted_redirect = False
     failures = []
     remaining = C.MAX_CANDIDATE_URLS_PER_STATE
     for _ in range(C.MAX_DISCOVERY_CALLS_PER_STATE):
@@ -114,6 +115,7 @@ def process_state(state, brief, client, fetcher, db):
             try:
                 snap = fetcher.fetch(state, url, discovery["expected_cite_tokens"])
             except RestrictedRedirect as exc:
+                restricted_redirect = True
                 failures.append(f"{url}: {exc}")
                 db.attempt(state, "restricted_redirect", str(exc))
                 continue
@@ -123,7 +125,6 @@ def process_state(state, brief, client, fetcher, db):
                 failures.append(
                     f"{url}: HTTP {snap['http_status']} {snap['usability_reason']}"
                 )
-                blocked |= snap["fetch_barrier"] in {"bot-block", "lexis-captcha"}
         if usable:
             break
         if urls:
@@ -146,7 +147,13 @@ def process_state(state, brief, client, fetcher, db):
             "No usable official URLs returned. Search the supplied registry domains."
         )
     else:
-        return ("blocked_needs_browser" if blocked else "unusable_source"), {
+        barriers = db.capture_barriers(state)
+        status = "unusable_source"
+        if barriers & {"bot-block", "lexis-captcha"}:
+            status = "blocked_needs_browser"
+        elif barriers == {"unreachable"} and not restricted_redirect:
+            status = "site_unreachable"
+        return status, {
             "reason": feedback,
             "failures": failures,
         }
@@ -205,7 +212,10 @@ def run_pipeline(
     key = brief.model_dump_json()
     path = Path(db_path)
     dest = Path(output_json).resolve()
-    if dest in {
+    markdown = Path(output_json).with_suffix(".md")
+    if markdown.resolve() == dest:
+        raise ValueError("JSON and Markdown output paths must differ")
+    if {dest, markdown.resolve()} & {
         path.resolve(),
         Path(str(path.resolve()) + "-wal"),
         Path(str(path.resolve()) + "-shm"),
@@ -234,6 +244,7 @@ def run_pipeline(
             for state in states:
                 if db.finished(state) and not rerun:
                     continue
+                started = time.monotonic()
                 try:
                     with state_deadline():
                         status, result = process_state(
@@ -247,11 +258,13 @@ def run_pipeline(
                     status, result = "timeout", {"reason": str(exc)[:500]}
                 except Exception as exc:  # noqa: BLE001 - checkpoint an unexpected state failure.
                     status, result = "error", {"reason": str(exc)[:500]}
+                result["elapsed_s"] = round(time.monotonic() - started, 1)
                 db.finish(state, status, result)
         finally:
             db.conn.close()
             summary = summarize_db(path, key)
             export_json(summary, output_json)
+            export_markdown(summary, markdown)
             print(format_report(summary))
         return summary
 

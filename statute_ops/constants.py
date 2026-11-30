@@ -24,6 +24,7 @@ STATUS_ENUM = frozenset(
         "confirmed_absence",
         "blocked_needs_browser",
         "unusable_source",
+        "site_unreachable",
         "rejected_off_topic",
         "failed_validation",
         "failed_judge",

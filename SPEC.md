@@ -7,7 +7,8 @@
 - **Operative bundle:** The 1 to 5 official snapshots captured for one state covering the statutory sections needed to answer all locked columns (definitions, core rule, exceptions, penalties, remedies).
 - **Found:** A state row anchored to a verified official operative bundle that passes both deterministic validation and isolated blind-judge verification.
 - **Blocked:** A state whose official publisher requires interactive browser/CAPTCHA access (`blocked_needs_browser`), distinct from confirmed statutory absence.
-- **Unusable source:** A fetched official response rejected before distillation because it is a JS shell, soft-404, login/block page, or non-codified session-law bill.
+- **Site unreachable:** All candidate captures failed with connection errors or HTTP 5xx responses. Recheck the state later.
+- **Unusable source:** No usable official text was found, for example because discovery returned no candidates or a page contained a JS shell, missing section, or non-codified bill.
 
 ## Pipeline Contract
 

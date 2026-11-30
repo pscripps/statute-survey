@@ -33,6 +33,8 @@ def section_patterns(tokens):
 
 
 def validate_snapshot_text(http_status, text, url, expected_cite_tokens=None):
+    if http_status == 0 or 500 <= http_status < 600:
+        return False, "unreachable"
     lower = " ".join(text.lower().split())
     if urlsplit(url).hostname == "advance.lexis.com" or re.search(
         r"captcha|verify you are human|pawfirstdocaccess", lower
@@ -44,7 +46,7 @@ def validate_snapshot_text(http_status, text, url, expected_cite_tokens=None):
     ):
         return False, "bot-block"
     if http_status != 200:
-        return False, "bot-block" if http_status in (401, 403, 429) else "unreachable"
+        return False, "bot-block" if http_status in (401, 403, 429) else "HTTP error"
     if re.search(
         r"section not found|page not found|be it enacted by the legislature|(?:house|senate) bill no\.|a bill for an act",
         lower,
@@ -238,7 +240,10 @@ class SnapshotFetcher:
             raise RestrictedRedirect("Unofficial capture destination")
         text = section_window(text, tokens)
         ok, why = validate_snapshot_text(status, text, final, tokens)
-        why = reason or why
+        if why not in {"unreachable", "bot-block", "lexis-captcha"} or (
+            status == 0 and reason == "lexis-captcha"
+        ):
+            why = reason or why
         record = {
             "state": state,
             "requested_url": url,
@@ -284,7 +289,7 @@ class SnapshotFetcher:
         else:
             mime = res.headers.get("content-type", "")
             final = str(res.url)
-            reason = None
+            reason = "lexis-captcha" if is_lexis_gated(route, final) else None
             tier, title = "direct_http", ""
             if (
                 "application/pdf" in mime.lower()

@@ -95,6 +95,16 @@ class SurveyDB:
                 ),
             )
 
+    def capture_barriers(self, state):
+        return {
+            barrier
+            for (barrier,) in self.conn.execute(
+                "SELECT DISTINCT json_extract(capture, '$.fetch_barrier') "
+                "FROM snapshots WHERE run=? AND state=?",
+                (self.run, state),
+            )
+        }
+
     def attempt(self, state, stage, detail=None):
         with self.conn:
             self.conn.execute(

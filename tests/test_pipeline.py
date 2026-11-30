@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from statute_ops import runner
 from statute_ops.intake import ResearchBrief, validate_prompt
+from statute_ops.report import format_markdown_report
 from statute_ops.sources import load_routes
 from statute_ops.validate import compute_schema_drift_warnings, normalize, validate_row
 from tests.test_snapshot import response
@@ -185,6 +186,63 @@ class Pipeline(unittest.TestCase):
             )
         self.execute(rerun=True)
         self.assertEqual(self.client.judge_state.call_count, 2)
+
+    def test_companion_markdown_and_elapsed_seconds(self):
+        with patch("statute_ops.runner.time") as clock:
+            clock.monotonic.side_effect = [10, 11.24, 15, 18.37]
+            self.execute(["GA", "WA"])
+        summary = json.loads(self.output.read_text())
+        self.assertEqual([row["elapsed_s"] for row in summary["rows"]], [1.2, 3.4])
+        report = self.output.with_suffix(".md").read_text()
+        self.assertIn("Total states: 2", report)
+        self.assertIn("Total elapsed seconds: 4.6", report)
+        self.assertIn("## Found (1)", report)
+        self.assertIn(
+            "| State | Citation | Consent | Civil remedy | Time (s) |", report
+        )
+        link = f"[{self.row['exact_citation']}]({URL})"
+        self.assertIn(f"| WA | {link} | all_parties | damages | 3.4 |", report)
+        self.assertIn("### blocked_needs_browser\n\n- GA", report)
+        del summary["rows"][1]["start_of_act_url"]
+        self.assertIn(link, format_markdown_report(summary))
+
+    def test_outage_and_mixed_capture_failures(self):
+        def capture(route, url):
+            status = statuses[0 if url == URL else 1]
+            if status == 0:
+                raise TimeoutError("Connection timed out")
+            return response(
+                url,
+                status,
+                "<del>Cloudflare</del>" if status == 500 else "",
+                "text/html",
+            )
+
+        self.http.side_effect = capture
+        self.browser.side_effect = lambda route, url, tokens: (
+            url,
+            500,
+            "",
+            "Unavailable",
+        )
+        for statuses, expected in [
+            ((0, 500), "site_unreachable"),
+            ((500, 404), "unusable_source"),
+            ((403, 500), "blocked_needs_browser"),
+            ((500, 429), "blocked_needs_browser"),
+        ]:
+            with self.subTest(statuses=statuses):
+                self.assertEqual(self.execute(rerun=True)["counts"], {expected: 1})
+                if expected == "site_unreachable":
+                    self.assertIn(
+                        "### site_unreachable (transitory outage, recheck later)\n\n- WA",
+                        self.output.with_suffix(".md").read_text(),
+                    )
+                    for path in (self.root / "snapshots").rglob("*.json"):
+                        snap = json.loads(path.read_text())
+                        self.assertEqual(snap["fetch_barrier"], "unreachable")
+                        self.assertEqual(snap["usability_reason"], "unreachable")
+        self.client.distill_state.assert_not_called()
 
     def test_validation(self):
         """spec: Schema-locked distillation and blind judge #1"""
