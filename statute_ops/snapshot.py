@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import ssl
 import subprocess
 import tempfile
@@ -140,7 +141,7 @@ def pdf_text(body):
         try:
             path.write_bytes(body)
             proc = subprocess.run(
-                ["/opt/homebrew/bin/pdftotext", "-layout", str(path), "-"],
+                [shutil.which("pdftotext") or "pdftotext", "-layout", str(path), "-"],
                 capture_output=True,
                 check=True,
                 timeout=C.HTTP_TIMEOUT_SECONDS,

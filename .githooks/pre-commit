@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -eu
+
+paths=$(mktemp)
+trap 'rm -f "$paths"' EXIT
+git diff --cached --name-only --diff-filter=ACMRT -z > "$paths"
+pattern='/Users/|Desktop/ClaudeItems|sk-|ghp_|gho_|AIza'
+while IFS= read -r -d '' path; do
+    [[ "$path" == .githooks/pre-commit ]] && continue
+    if git --literal-pathspecs grep --cached -I -l -E -e "$pattern" -- "$path" >&2; then
+        echo 'Commit blocked. Remove the private path or credential prefix from the staged file.' >&2
+        exit 1
+    else
+        status=$?
+        [[ $status == 1 ]] || exit "$status"
+    fi
+done < "$paths"

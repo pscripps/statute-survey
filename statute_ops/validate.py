@@ -30,12 +30,21 @@ def validate_row(row, brief, route, snapshots):
         if url not in texts:
             errors.append(f"Unfetched operative URL {url}")
     combined = " ".join(texts[url] for url in urls if url in texts)
-    tokens = re.findall(r"\d+[A-Za-z]*(?:[.:-][\dA-Za-z]+)*", row["exact_citation"])
-    if not tokens or any(
-        not re.search(
-            r"(?<![\w.])" + re.escape(t) + r"(?!\w|\.\d)", combined, re.IGNORECASE
+    citation = re.sub(r"\(\s*\d{4}\s*\)", "", normalize(row["exact_citation"]))
+    # A section marker or code name can follow a standalone title number.
+    citation = re.split(
+        r"§+|\bsections?\b|\bsecs?\.", citation, maxsplit=1, flags=re.IGNORECASE
+    )[-1]
+    citation = re.sub(r"^\s*\d+[A-Za-z]*\s+(?=[A-Z])", "", citation)
+    tokens = re.findall(r"\d+[A-Za-z]*(?:[.:/\-][\dA-Za-z]+)*", citation)
+    if not any(
+        re.search(
+            r"(?<![\w.\-])" + re.escape(section) + r"(?!\w|[.\-]\d)",
+            combined,
+            re.IGNORECASE,
         )
-        for t in tokens
+        for token in tokens
+        for section in {token, re.split(r"[:/]", token)[-1]}
     ):
         errors.append("Citation section missing from saved text")
 
@@ -57,7 +66,7 @@ def validate_row(row, brief, route, snapshots):
             and not (spec.allow_other and value in {"other", "not_in_section"})
         ):
             errors.append(f"{name}: invalid value {value}")
-        if not is_official_url(route.state, url) or url not in texts or url not in urls:
+        if not is_official_url(route.state, url) or url not in texts:
             errors.append(f"{name}: unsupported source URL")
         quote = normalize(col["verbatim_quote"])
         if value not in {"not_in_section", "not_addressed"} and not quote:

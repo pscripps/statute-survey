@@ -227,6 +227,31 @@ class Pipeline(unittest.TestCase):
             validate_row(row, self.brief, load_routes()["WA"], self.snaps), []
         )
 
+    def test_citation_sections_and_fetched_column_source(self):
+        # The remedy column cites a second usable snapshot outside the operative list.
+        cases = [
+            (
+                "720 ILCS 5/14-1, 14-2",
+                "Sec. 14-1 and Sec. 14-2",
+                "Title 720, chapter 5",
+            ),
+            ("La. Rev. Stat. §§ 15:1302, 15:1303", "§1302 and §1303", "Title 15"),
+            ("Colo. Rev. Stat. §§ 18-9-301 to 18-9-305 (2026)", "§ 18-9-305", "2026"),
+            ("N.J. Stat. § 2A:156A-2", "§ 156A-2", "Title 2A"),
+        ]
+        for citation, matching, missing in cases:
+            row = dict(self.row, exact_citation=citation, operative_section_urls=[URL])
+            for body, expected in [
+                (matching, []),
+                (missing, ["Citation section missing from saved text"]),
+            ]:
+                with self.subTest(citation=citation, body=body):
+                    self.snaps[0]["cleaned_text"] = body + " " + QUOTE
+                    self.assertEqual(
+                        validate_row(row, self.brief, load_routes()["WA"], self.snaps),
+                        expected,
+                    )
+
     def test_quote_normalization(self):
         for dash in "‐‑‒–":
             self.assertEqual(
