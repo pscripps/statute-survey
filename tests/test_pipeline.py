@@ -1,0 +1,456 @@
+import copy
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from statute_ops import runner
+from statute_ops.intake import ResearchBrief, validate_prompt
+from statute_ops.sources import load_routes
+from statute_ops.validate import compute_schema_drift_warnings, normalize, validate_row
+from tests.test_snapshot import response
+
+URL = "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030"
+REMEDY = URL.replace(".030", ".060")
+QUOTE = "Consent of all parties is required."
+BODY = (
+    "RCW 9.73.030. "
+    + QUOTE
+    + " The fixture limits the exception to threats of extortion, blackmail, or bodily harm. “Private” includes a person’s call."
+)
+DAMAGES = "A person may recover damages."
+JUDGE = {
+    "verdict": "approve",
+    "on_topic": True,
+    "citations_verified": True,
+    "quotes_support_claims": True,
+    "overview_faithful": True,
+    "issues": [],
+}
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.db = self.root / "run.db"
+        self.output = self.root / "out.json"
+        brief = runner.wiretapping().model_dump()
+        brief["columns"] = [brief["columns"][0], brief["columns"][-1]]
+        self.brief = ResearchBrief(**brief)
+        self.client = self.enterContext(
+            patch.object(runner, "CodexClient")
+        ).return_value
+        self.client.discover_state.return_value = {
+            "official_urls": [URL, REMEDY],
+            "expected_cite_tokens": ["9.73.030", "9.73.060"],
+            "suspected_absence": False,
+            "notes": "",
+            "start_of_act_url": URL,
+        }
+        self.row = {
+            "exact_citation": "RCW 9.73.030, 9.73.060",
+            "start_of_act_url": URL,
+            "operative_section_urls": [URL, REMEDY],
+            "overview": QUOTE,
+            "code_edition": "unknown",
+            "columns": [
+                {
+                    "name": "consent",
+                    "value": "all_parties",
+                    "finding": QUOTE,
+                    "verbatim_quote": QUOTE,
+                    "source_url": URL,
+                },
+                {
+                    "name": "civil_remedy",
+                    "value": "damages",
+                    "finding": DAMAGES,
+                    "verbatim_quote": DAMAGES,
+                    "source_url": REMEDY,
+                },
+            ],
+        }
+        self.client.distill_state.return_value = self.row
+        self.client.judge_state.return_value = JUDGE
+        texts = {URL: BODY, REMEDY: "RCW 9.73.060. " + (DAMAGES + " ") * 5}
+        self.snaps = [
+            {
+                "requested_url": u,
+                "final_url": u,
+                "usability_ok": True,
+                "cleaned_text": t,
+            }
+            for u, t in texts.items()
+        ]
+        self.http = self.enterContext(
+            patch(
+                "statute_ops.snapshot.SnapshotFetcher._http",
+                side_effect=lambda route, url: response(
+                    url, 200, texts[url], "text/html"
+                ),
+            )
+        )
+        self.browser = self.enterContext(
+            patch(
+                "statute_ops.snapshot.SnapshotFetcher._browser",
+                side_effect=AssertionError("Unexpected browser"),
+            )
+        )
+        self.enterContext(redirect_stdout(StringIO()))
+
+    def execute(self, states=("WA",), **kwargs):
+        return runner.run_pipeline(
+            self.brief, states, self.db, self.root / "snapshots", self.output, **kwargs
+        )
+
+    def test_vague(self):
+        """spec: Intake gate #1"""
+        self.assertIn("columns", validate_prompt("research wiretapping")[1])
+        self.assertTrue(validate_prompt(self.brief.prompt)[0])
+
+    def test_common_law(self):
+        """spec: Intake gate #2"""
+        self.assertIn(
+            "statut", validate_prompt("what do the states say about negligence?")[1]
+        )
+
+    def test_single_state(self):
+        """spec: Intake gate #3"""
+        data = self.brief.model_dump()
+        data["prompt"] = "does Washington have a privacy law?"
+        with self.assertRaises(ValueError):
+            ResearchBrief(**data)
+        self.http.assert_not_called()
+        self.client.discover_state.assert_not_called()
+
+    def test_cap(self):
+        """spec: Hard caps and single-state execution #1"""
+        states = ["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY", "IL"]
+        for limit in [10, 11]:
+            with self.assertRaisesRegex(ValueError, "cap"):
+                self.execute(states, max_states=limit)
+        self.assertFalse(self.db.exists())
+        self.http.assert_not_called()
+
+    def test_cross_process_lock(self):
+        """spec: Hard caps and single-state execution #2"""
+        with runner.runner_lock():
+            p = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "statute_ops.runner",
+                    "--states",
+                    "GA",
+                    "--topic-preset",
+                    "wiretapping",
+                    "--db",
+                    str(self.db),
+                    "--snapshots-dir",
+                    str(self.root),
+                    "--output-json",
+                    str(self.output),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Concurrency lock", p.stderr)
+        self.assertFalse(self.db.exists())
+
+    def test_bundle_checkpoint_export_resume(self):
+        """spec: Schema-locked distillation and blind judge #3"""
+        summary = self.execute(["GA", "WA"])
+        self.assertEqual(summary["counts"], {"found": 1, "blocked_needs_browser": 1})
+        self.assertEqual(json.loads(self.output.read_text()), summary)
+        original = self.output.read_bytes()
+        self.execute(["WA", "GA"])
+        self.assertEqual(self.output.read_bytes(), original)
+        self.client.judge_state.assert_called_once()
+        with closing(sqlite3.connect(self.db)) as conn:
+            for path, data in conn.execute("select path,capture from snapshots"):
+                self.assertEqual(json.loads(Path(path).read_text()), json.loads(data))
+            self.assertEqual(
+                conn.execute("select count(*) from snapshots").fetchone()[0], 2
+            )
+        self.execute(rerun=True)
+        self.assertEqual(self.client.judge_state.call_count, 2)
+
+    def test_validation(self):
+        """spec: Schema-locked distillation and blind judge #1"""
+        for key, value in [
+            ("source_url", URL + "&missing"),
+            ("source_url", "https://findlaw.com/"),
+            ("verbatim_quote", ""),
+            ("verbatim_quote", "Some fabricated text"),
+            ("value", "invented"),
+            ("finding", "word " * 81),
+            ("finding", "a—b"),
+        ]:
+            row = copy.deepcopy(self.row)
+            row["columns"][0][key] = value
+            with self.subTest(key=key, value=value):
+                self.assertTrue(
+                    validate_row(row, self.brief, load_routes()["WA"], self.snaps)
+                )
+        for key, val in [
+            ("exact_citation", "RCW 9.73.031"),
+            ("columns", self.row["columns"][:1]),
+            ("columns", self.row["columns"] * 2),
+            ("overview", "word " * 91),
+            ("operative_section_urls", [URL, URL + "&absent"]),
+        ]:
+            self.assertTrue(
+                validate_row(
+                    dict(self.row, **{key: val}),
+                    self.brief,
+                    load_routes()["WA"],
+                    self.snaps,
+                )
+            )
+        row = copy.deepcopy(self.row)
+        row["columns"][0].update(
+            verbatim_quote='"Private" includes a person\'s   call.',
+            finding="word " * 46,
+        )
+        self.assertEqual(
+            validate_row(row, self.brief, load_routes()["WA"], self.snaps), []
+        )
+
+    def test_quote_normalization(self):
+        for dash in "‐‑‒–":
+            self.assertEqual(
+                normalize(f"one\u00a0two{dash}par\u200bty"), "one two-party"
+            )
+
+    def test_repair(self):
+        """spec: Schema-locked distillation and blind judge #1"""
+        invalid = dict(self.row, columns=[])
+        self.client.distill_state.side_effect = [invalid, self.row]
+        self.assertEqual(self.execute()["counts"], {"found": 1})
+        feedback = self.client.distill_state.call_args.kwargs["feedback"]
+        self.assertIn("Columns must match locked names exactly once", feedback)
+        self.client.distill_state.side_effect = [invalid, invalid]
+        self.assertEqual(self.execute(rerun=True)["counts"], {"failed_validation": 1})
+        self.client.judge_state.assert_called_once()
+
+    def test_off_topic(self):
+        """spec: Schema-locked distillation and blind judge #2"""
+        off_topic = "A person commits voyeurism by secretly observing another person."
+        self.http.side_effect = lambda route, url: response(
+            url, 200, "RCW 9.73.030, 9.73.060. " + off_topic * 3, "text/html"
+        )
+        for col in self.row["columns"]:
+            col["verbatim_quote"] = off_topic
+        self.client.judge_state.return_value = dict(
+            JUDGE,
+            verdict="reject_off_topic",
+            on_topic=False,
+            issues=["Voyeurism governs visual observation, outside interception scope"],
+        )
+        self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
+        self.client.distill_state.assert_called_once()
+
+    def test_judge_repair(self):
+        """spec: Schema-locked distillation and blind judge #2"""
+        for field, issue in [
+            (
+                "overview_faithful",
+                "Threat exception omits extortion, blackmail, or bodily harm",
+            ),
+            (
+                "quotes_support_claims",
+                "Definition in civil remedy column does not support damages",
+            ),
+        ]:
+            if field == "overview_faithful":
+                self.row["overview"] = "One party may record any threatening call."
+            else:
+                self.row["overview"] = QUOTE
+                self.row["columns"][1].update(
+                    source_url=URL, verbatim_quote="“Private” includes a person’s call."
+                )
+            rejected = dict(
+                JUDGE, verdict="reject_unsupported", issues=[issue], **{field: False}
+            )
+            self.client.judge_state.side_effect = [rejected, rejected]
+            self.assertEqual(self.execute(rerun=True)["counts"], {"failed_judge": 1})
+            self.assertEqual(
+                self.client.distill_state.call_args.kwargs["feedback"], [issue]
+            )
+        corrected = copy.deepcopy(self.row)
+        corrected["columns"][1].update(source_url=REMEDY, verbatim_quote=DAMAGES)
+        self.client.distill_state.side_effect = [self.row, corrected]
+        self.client.judge_state.side_effect = [rejected, JUDGE]
+        self.assertEqual(self.execute(rerun=True)["counts"], {"found": 1})
+
+    def test_no_distill_without_evidence(self):
+        """spec: Official-text snapshot capture and usability gate #3"""
+        for content, status in [
+            (BODY + " may <del>not</del> intercept", "unusable_source"),
+            ("Section not found", "unusable_source"),
+            ("Be it enacted by the Legislature", "unusable_source"),
+            ("CAPTCHA", "blocked_needs_browser"),
+        ]:
+            self.http.side_effect = lambda route, url, content=content: response(
+                url, 200, content, "text/html"
+            )
+            self.assertEqual(self.execute(rerun=True)["counts"], {status: 1})
+        self.client.distill_state.assert_not_called()
+        self.browser.assert_not_called()
+
+    def test_discovery_and_absence(self):
+        """spec: Schema-locked distillation and blind judge #3"""
+        disc = self.client.discover_state.return_value
+        disc.update(
+            official_urls=["https://findlaw.com/"],
+            suspected_absence=True,
+            notes="Unofficial result",
+        )
+        self.assertEqual(self.execute()["counts"], {"unusable_source": 1})
+        self.assertEqual(self.client.discover_state.call_count, 2)
+        self.brief = ResearchBrief(
+            **dict(self.brief.model_dump(), universality="patchwork")
+        )
+        disc.update(
+            official_urls=[],
+            notes="Official index and statutory title searches found no governing section.",
+        )
+        self.assertEqual(self.execute()["counts"], {"confirmed_absence": 1})
+        self.client.distill_state.assert_not_called()
+
+    def test_schema_drift(self):
+        """spec: Schema-locked distillation and blind judge #3"""
+        other = copy.deepcopy(self.row)
+        other["columns"][0]["value"] = "other"
+        rows = [dict(self.row, status="found")] * 4 + [dict(other, status="found")]
+        self.assertFalse(compute_schema_drift_warnings(rows, self.brief))
+        self.assertTrue(compute_schema_drift_warnings(rows[1:], self.brief))
+
+    def test_interruption_resumes_unfinished_state(self):
+        """spec: Hard caps and single-state execution #2"""
+        self.client.distill_state.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(["GA", "WA"])
+        self.assertEqual(
+            json.loads(self.output.read_text())["counts"], {"blocked_needs_browser": 1}
+        )
+        self.client.distill_state.side_effect = None
+        self.assertEqual(
+            self.execute(["GA", "WA"])["counts"],
+            {"blocked_needs_browser": 1, "found": 1},
+        )
+
+    def test_timeout_and_cumulative_cap(self):
+        """spec: Hard caps and single-state execution #1"""
+        self.client.discover_state.side_effect = runner.StateDeadlineExpired("deadline")
+        self.assertEqual(
+            self.execute(["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY"])[
+                "counts"
+            ],
+            {"timeout": 9, "blocked_needs_browser": 1},
+        )
+        with self.assertRaisesRegex(ValueError, "cumulative"):
+            self.execute(["IL"])
+        with closing(sqlite3.connect(self.db)) as conn:
+            self.assertEqual(conn.execute("select count(*) from runs").fetchone()[0], 1)
+
+    def test_unfetched_start_url(self):
+        row = dict(self.row, start_of_act_url=URL + "&fabricated")
+        self.assertIn(
+            "Unfetched start_of_act_url",
+            validate_row(row, self.brief, load_routes()["WA"], self.snaps),
+        )
+
+    def test_capture_failure_retries_discovery(self):
+        working = self.client.discover_state.return_value
+        failed = URL + "&blocked"
+        self.client.discover_state.side_effect = [
+            dict(working, official_urls=[failed]),
+            dict(working, start_of_act_url=URL + "&unfetched"),
+        ]
+        original = self.http.side_effect
+        self.http.side_effect = lambda route, url: (
+            response(url, 403, "Access denied", "text/html")
+            if url == failed
+            else original(route, url)
+        )
+        result = self.execute()
+        self.assertEqual(result["counts"], {"found": 1})
+        self.assertEqual(result["rows"][0]["start_of_act_url"], URL)
+        self.assertEqual(self.client.discover_state.call_count, 2)
+        feedback = self.client.discover_state.call_args.kwargs["feedback"]
+        self.assertIn(failed, feedback)
+        self.assertIn("HTTP 403 bot-block", feedback)
+
+    def test_resume_rechecks_snapshot_integrity(self):
+        for damage in ("delete", "edit"):
+            self.assertEqual(self.execute()["counts"], {"found": 1})
+            with closing(sqlite3.connect(self.db)) as conn:
+                path = Path(
+                    conn.execute(
+                        "SELECT path FROM snapshots WHERE run=(SELECT run FROM state_results) LIMIT 1"
+                    ).fetchone()[0]
+                )
+            if damage == "delete":
+                path.unlink()
+            else:
+                data = json.loads(path.read_text())
+                data["cleaned_text"] += " altered"
+                path.write_text(json.dumps(data))
+            self.client.discover_state.reset_mock()
+            self.assertEqual(self.execute()["counts"], {"found": 1})
+            self.client.discover_state.assert_called_once()
+
+    def test_interrupted_resume_with_missing_evidence(self):
+        self.execute()
+        next(self.root.rglob("snapshots/WA/*.json")).unlink()
+        self.client.discover_state.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute()
+        self.assertEqual(json.loads(self.output.read_text())["rows"], [])
+
+    def test_interruption_in_wa_excludes_damaged_tx_checkpoint(self):
+        tx_url = "https://statutes.capitol.texas.gov/Docs/PE/htm/PE.16.htm"
+        self.client.discover_state.return_value.update(
+            official_urls=[tx_url],
+            start_of_act_url=tx_url,
+            expected_cite_tokens=["16.02"],
+        )
+        self.row.update(
+            start_of_act_url=tx_url,
+            operative_section_urls=[tx_url],
+            exact_citation="Penal Code 16.02",
+        )
+        for column in self.row["columns"]:
+            column["source_url"] = tx_url
+        self.http.side_effect = lambda route, url: response(
+            url, 200, "Penal Code 16.02. " + BODY + DAMAGES, "text/html"
+        )
+        self.assertEqual(self.execute(["TX"])["counts"], {"found": 1})
+        next(self.root.glob("snapshots/TX/*.json")).unlink()
+        self.assertEqual(runner.summarize_db(self.db)["rows"], [])
+
+        def interrupt(*args, **kwargs):
+            with closing(sqlite3.connect(self.db)) as conn:
+                self.assertIsNone(
+                    conn.execute(
+                        "SELECT state FROM state_results WHERE state='TX' AND status='found'"
+                    ).fetchone()
+                )
+            raise KeyboardInterrupt
+
+        self.client.discover_state.side_effect = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(["WA", "TX"])
+        self.assertEqual(json.loads(self.output.read_text())["rows"], [])

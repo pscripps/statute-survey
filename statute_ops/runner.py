@@ -1,0 +1,292 @@
+import argparse
+import fcntl
+import json
+import os
+import signal
+import sqlite3
+import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import constants as C
+from .codex_client import CodexClient, SearchlessDiscoveryError
+from .db import SurveyDB
+from .intake import ResearchBrief, build_locked_brief
+from .report import export_json, format_report, summarize_db
+from .snapshot import RestrictedRedirect, SnapshotFetcher
+from .sources import is_lexis_gated, is_official_url, load_routes
+from .validate import validate_row
+
+
+def wiretapping():
+    columns = [
+        (
+            "consent",
+            "Whose consent permits interception?",
+            ["one_party", "all_parties", "mixed"],
+        ),
+        (
+            "definitions",
+            "Which communications are covered?",
+            ["wire", "oral", "electronic", "multiple"],
+        ),
+        (
+            "exceptions",
+            "What exceptions permit interception?",
+            ["enumerated", "not_in_section"],
+        ),
+        (
+            "criminal_penalty",
+            "What criminal penalty is specified?",
+            ["felony", "misdemeanor", "mixed"],
+        ),
+        (
+            "civil_remedy",
+            "What civil remedy is available?",
+            ["damages", "injunction", "multiple"],
+        ),
+    ]
+    return build_locked_brief(
+        prompt="Across states, compare statutory consent requirements for recording private communications.",
+        topic="Wiretapping",
+        conduct_scope="Private interception or recording of wire, oral or electronic communications.",
+        exclusions=["Silent voyeurism", "Government investigative orders"],
+        universality="universal",
+        columns=[
+            {"name": n, "question": q, "allowed_values": v, "allow_other": True}
+            for n, q, v in columns
+        ],
+    )
+
+
+@contextmanager
+def runner_lock():
+    path = Path("/tmp") / f"statute-survey-{os.getuid()}.lock"
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Concurrency lock held by another runner") from exc
+        yield
+
+
+class StateDeadlineExpired(RuntimeError):
+    pass
+
+
+@contextmanager
+def state_deadline():
+    def expired(*_):
+        raise StateDeadlineExpired("State deadline exceeded")
+
+    old = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(1200)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def process_state(state, brief, client, fetcher, db):
+    route = load_routes()[state]
+    if is_lexis_gated(route, route.entry_url):
+        return "blocked_needs_browser", {"reason": "Interactive publisher route"}
+    feedback = None
+    absence_notes = []
+    blocked = False
+    failures = []
+    remaining = C.MAX_CANDIDATE_URLS_PER_STATE
+    for _ in range(C.MAX_DISCOVERY_CALLS_PER_STATE):
+        db.attempt(state, "discover", feedback)
+        try:
+            discovery = client.discover_state(state, brief, route, feedback=feedback)
+        except SearchlessDiscoveryError as exc:
+            feedback = str(exc)
+            continue
+        db.attempt(state, "discovery_result", discovery)
+        candidates = discovery["official_urls"][:remaining]
+        remaining -= len(candidates)
+        urls = list(dict.fromkeys(u for u in candidates if is_official_url(state, u)))
+        usable = []
+        for url in urls[: C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE]:
+            db.attempt(state, "fetch", url)
+            try:
+                snap = fetcher.fetch(state, url, discovery["expected_cite_tokens"])
+            except RestrictedRedirect as exc:
+                failures.append(f"{url}: {exc}")
+                db.attempt(state, "restricted_redirect", str(exc))
+                continue
+            if snap["usability_ok"]:
+                usable.append(snap)
+            else:
+                failures.append(
+                    f"{url}: HTTP {snap['http_status']} {snap['usability_reason']}"
+                )
+                blocked |= snap["fetch_barrier"] in {"bot-block", "lexis-captcha"}
+        if usable:
+            break
+        if urls:
+            feedback = "Find alternate official URLs. Failed captures: " + ", ".join(
+                failures
+            )
+            continue
+        if (
+            brief.universality == "patchwork"
+            and not discovery["official_urls"]
+            and discovery["suspected_absence"]
+            and discovery["notes"].strip()
+        ):
+            absence_notes.append(discovery["notes"])
+            if len(absence_notes) == 2:
+                return "confirmed_absence", {"evidence": absence_notes}
+            feedback = "Independently check another official index or statutory title before confirming absence."
+            continue
+        feedback = (
+            "No usable official URLs returned. Search the supplied registry domains."
+        )
+    else:
+        return ("blocked_needs_browser" if blocked else "unusable_source"), {
+            "reason": feedback,
+            "failures": failures,
+        }
+
+    start_url = discovery["start_of_act_url"]
+    if not any(start_url in (s["requested_url"], s["final_url"]) for s in usable):
+        start_url = usable[0]["final_url"]
+
+    def distill(feedback=None):
+        db.attempt(state, "distill", feedback)
+        distilled = client.distill_state(state, brief, usable, feedback=feedback)
+        db.attempt(state, "distilled", distilled)
+        row = dict(distilled, start_of_act_url=start_url)
+        return row, validate_row(row, brief, route, usable)
+
+    row, errors = distill()
+    if errors:
+        row, errors = distill(errors)
+    if errors:
+        return "failed_validation", {"issues": errors}
+    for attempt in range(2):
+        db.attempt(state, "judge")
+        judgment = client.judge_state(state, brief, row, usable)
+        db.attempt(state, "judgment", judgment)
+        if judgment["verdict"] == "reject_off_topic" or not judgment["on_topic"]:
+            return "rejected_off_topic", {"issues": judgment["issues"]}
+        checks = (
+            "on_topic",
+            "citations_verified",
+            "quotes_support_claims",
+            "overview_faithful",
+        )
+        if judgment["verdict"] == "approve" and all(judgment[k] for k in checks):
+            return "found", row
+        if attempt == 0:
+            row, errors = distill(judgment["issues"])
+            if errors:
+                return "failed_validation", {"issues": errors}
+    return "failed_judge", {"issues": judgment["issues"]}
+
+
+def run_pipeline(
+    brief,
+    states,
+    db_path,
+    snapshots_dir,
+    output_json,
+    max_states=C.APPROVED_TOTAL_STATE_CAP,
+    rerun=False,
+):
+    states = list(dict.fromkeys(s.strip().upper() for s in states))
+    if not 1 <= len(states) <= max_states <= C.APPROVED_TOTAL_STATE_CAP:
+        raise ValueError("Run exceeds approved state cap or is empty")
+    if set(states) - load_routes().keys():
+        raise ValueError("Unknown state")
+    key = brief.model_dump_json()
+    path = Path(db_path)
+    dest = Path(output_json).resolve()
+    if dest in {
+        path.resolve(),
+        Path(str(path.resolve()) + "-wal"),
+        Path(str(path.resolve()) + "-shm"),
+    }:
+        raise ValueError("Output must be separate from SQLite")
+    with runner_lock():
+        if path.exists() and path.stat().st_size:
+            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                prior = {
+                    s
+                    for (batch,) in conn.execute("SELECT states FROM runs")
+                    for s in json.loads(batch)
+                }
+            finally:
+                conn.close()
+            if len(prior.union(states)) > C.APPROVED_TOTAL_STATE_CAP:
+                raise ValueError("Database exceeds cumulative state cap")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = SurveyDB(path)
+        try:
+            db.start(key, states)
+            db.verify_found_states()
+            client = CodexClient()
+            fetcher = SnapshotFetcher(snapshots_dir, db.capture)
+            for state in states:
+                if db.finished(state) and not rerun:
+                    continue
+                try:
+                    with state_deadline():
+                        status, result = process_state(
+                            state, brief, client, fetcher, db
+                        )
+                except (
+                    StateDeadlineExpired,
+                    TimeoutError,
+                    subprocess.TimeoutExpired,
+                ) as exc:
+                    status, result = "timeout", {"reason": str(exc)[:500]}
+                except Exception as exc:  # noqa: BLE001 - checkpoint an unexpected state failure.
+                    status, result = "error", {"reason": str(exc)[:500]}
+                db.finish(state, status, result)
+        finally:
+            db.conn.close()
+            summary = summarize_db(path, key)
+            export_json(summary, output_json)
+            print(format_report(summary))
+        return summary
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--topic-preset", choices=["wiretapping"])
+    group.add_argument("--brief-json", type=Path)
+    parser.add_argument("--states", required=True)
+    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--snapshots-dir", type=Path, required=True)
+    parser.add_argument("--output-json", type=Path, required=True)
+    parser.add_argument("--max-states", type=int, default=C.APPROVED_TOTAL_STATE_CAP)
+    parser.add_argument("--rerun", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        brief = (
+            ResearchBrief.model_validate_json(args.brief_json.read_text())
+            if args.brief_json
+            else wiretapping()
+        )
+        run_pipeline(
+            brief,
+            args.states.split(","),
+            args.db,
+            args.snapshots_dir,
+            args.output_json,
+            args.max_states,
+            args.rerun,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

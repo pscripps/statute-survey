@@ -1,0 +1,239 @@
+{
+  "brief": {
+    "columns": [
+      {
+        "allow_other": true,
+        "allowed_values": [
+          "one_party",
+          "all_parties",
+          "mixed"
+        ],
+        "name": "consent",
+        "question": "Whose consent permits interception?"
+      },
+      {
+        "allow_other": true,
+        "allowed_values": [
+          "wire",
+          "oral",
+          "electronic",
+          "multiple"
+        ],
+        "name": "definitions",
+        "question": "Which communications are covered?"
+      },
+      {
+        "allow_other": true,
+        "allowed_values": [
+          "enumerated",
+          "not_in_section"
+        ],
+        "name": "exceptions",
+        "question": "What exceptions permit interception?"
+      },
+      {
+        "allow_other": true,
+        "allowed_values": [
+          "felony",
+          "misdemeanor",
+          "mixed"
+        ],
+        "name": "criminal_penalty",
+        "question": "What criminal penalty is specified?"
+      },
+      {
+        "allow_other": true,
+        "allowed_values": [
+          "damages",
+          "injunction",
+          "multiple"
+        ],
+        "name": "civil_remedy",
+        "question": "What civil remedy is available?"
+      }
+    ],
+    "conduct_scope": "Private interception or recording of wire, oral or electronic communications.",
+    "exclusions": [
+      "Silent voyeurism",
+      "Government investigative orders"
+    ],
+    "prompt": "Across states, compare statutory consent requirements for recording private communications.",
+    "topic": "Wiretapping",
+    "universality": "universal"
+  },
+  "counts": {
+    "blocked_needs_browser": 1,
+    "failed_judge": 1,
+    "found": 3
+  },
+  "rows": [
+    {
+      "code_edition": "unknown",
+      "columns": [
+        {
+          "finding": "The definition treats eavesdropping as overhearing, recording, amplifying, or transmitting private communications without at least one participant's consent. The separate civil-action provision exempts interceptions by a party or with prior consent of one party, subject to the exception's stated limits.",
+          "name": "consent",
+          "source_url": "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-30",
+          "value": "one_party",
+          "verbatim_quote": "without the consent of at least one of the persons engaged in the communication"
+        },
+        {
+          "finding": "The supplied definition addresses private communications but does not classify them as wire, oral, or electronic. Section 20-2B-12 applies to wire or electronic communications; the snapshot does not supply the text of the referenced interception offense, § 20-2B-2.",
+          "name": "definitions",
+          "source_url": "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-30",
+          "value": "other",
+          "verbatim_quote": "To overhear, record, amplify or transmit any part of the private communication of others"
+        },
+        {
+          "finding": "The civil-action section lists exclusions for specified carrier conduct and for interceptions by a party or with one party's prior consent. The latter exclusions are limited by the condition that the conduct not be for criminal, tortious, or other injurious purposes; carrier exclusions require reasonable action pursuant to the chapter.",
+          "name": "exceptions",
+          "source_url": "https://alison.legislature.state.al.us/code-of-alabama?section=20-2B-12",
+          "value": "enumerated",
+          "verbatim_quote": "if the individual is a party to the communication, or if one of the parties to the communication has given prior consent to the interception"
+        },
+        {
+          "finding": "Criminal eavesdropping is a Class A misdemeanor, punishable by up to one year of imprisonment under the supplied misdemeanor sentencing provision. Divulging illegally obtained information is separately a Class B misdemeanor.",
+          "name": "criminal_penalty",
+          "source_url": "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-31",
+          "value": "misdemeanor",
+          "verbatim_quote": "Criminal eavesdropping is a Class A misdemeanor."
+        },
+        {
+          "finding": "A person whose wire or electronic communication is intercepted, disclosed, or used in violation of the chapter may bring a civil action and recover actual damages, punitive damages, and reasonable attorney's fees and litigation costs, subject to specified exclusions and a good-faith court-order defense.",
+          "name": "civil_remedy",
+          "source_url": "https://alison.legislature.state.al.us/code-of-alabama?section=20-2B-12",
+          "value": "damages",
+          "verbatim_quote": "(1) Actual damages. (2) Punitive damages. (3) Reasonable attorney’s fees and other litigation costs reasonably incurred."
+        }
+      ],
+      "exact_citation": "Ala. Code §§ 13A-11-30, 13A-11-31, 13A-11-35, 13A-5-7, 20-2B-12",
+      "operative_section_urls": [
+        "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-30",
+        "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-31",
+        "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-35",
+        "https://alison.legislature.state.al.us/code-of-alabama?section=13A-5-7",
+        "https://alison.legislature.state.al.us/code-of-alabama?section=20-2B-12"
+      ],
+      "overview": "Alabama's supplied provisions define eavesdropping around private communications and require consent from at least one participant; criminal eavesdropping is a Class A misdemeanor. A separate chapter provides a civil action for wire or electronic communication interceptions, with listed participant-consent exceptions subject to stated limits.",
+      "start_of_act_url": "https://alison.legislature.state.al.us/code-of-alabama?section=13A-11-30",
+      "state": "AL",
+      "status": "found"
+    },
+    {
+      "reason": "Interactive publisher route",
+      "state": "GA",
+      "status": "blocked_needs_browser"
+    },
+    {
+      "issues": [
+        "The definitions finding says the statute covers conversations or discussions recorded through mechanical overhearing, but § 250.00(2) defines that conduct without saying the conversation or discussion must be recorded; it may be overheard. The supplied quote supports the electronic-communication definition, not the full finding."
+      ],
+      "state": "NY",
+      "status": "failed_judge"
+    },
+    {
+      "code_edition": "unknown",
+      "columns": [
+        {
+          "finding": "For a private interceptor, the defense applies if the interceptor is a party or a party gave prior consent, unless interception is for an unlawful act. The statute also separately provides a defense for a person acting under color of law when a party consented.",
+          "name": "consent",
+          "source_url": "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+          "value": "one_party",
+          "verbatim_quote": "one of the parties to the communication has given prior consent to the interception"
+        },
+        {
+          "finding": "The statute covers wire, oral, and electronic communications. “Oral communication” requires an expectation against interception in circumstances justifying that expectation; the cross referenced definitions also define wire and electronic communications.",
+          "name": "definitions",
+          "source_url": "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+          "value": "multiple",
+          "verbatim_quote": "intentionally intercepts, endeavors to intercept, or procures another person to intercept or endeavor to intercept a wire, oral, or electronic communication"
+        },
+        {
+          "finding": "Enumerated affirmative defenses include carrier activities, specified law enforcement conduct, party or prior-party consent, emergency interceptions, publicly accessible electronic communications, and certain radio interceptions. The private-party consent defense does not apply when interception is for an unlawful act.",
+          "name": "exceptions",
+          "source_url": "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+          "value": "enumerated",
+          "verbatim_quote": "unless the communication is intercepted for the purpose of committing an unlawful act"
+        },
+        {
+          "finding": "An offense under § 16.02 is generally a second-degree felony. Offenses under subsections (d) or (g) are state jail felonies.",
+          "name": "criminal_penalty",
+          "source_url": "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+          "value": "felony",
+          "verbatim_quote": "An offense under this section is a felony of the second degree, unless the offense is committed under Subsection (d) or (g)"
+        },
+        {
+          "finding": "An aggrieved person may recover actual or liquidated damages, punitive damages, and reasonable attorney’s fees and costs. A separate civil statute allows an injunction and statutory damages for its covered interceptions.",
+          "name": "civil_remedy",
+          "source_url": "https://tcss.legis.texas.gov/resources/CR/htm/CR.18A.htm",
+          "value": "multiple",
+          "verbatim_quote": "actual damages but not less than liquidated damages computed at a rate of $100 for each day the violation occurs or $1,000"
+        }
+      ],
+      "exact_citation": "Tex. Penal Code § 16.02",
+      "operative_section_urls": [
+        "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+        "https://tcss.legis.texas.gov/resources/CR/htm/CR.18A.htm",
+        "https://tcss.legis.texas.gov/resources/CP/htm/CP.123.htm"
+      ],
+      "overview": "Texas Penal Code § 16.02 criminalizes intentional interception of wire, oral, or electronic communications, subject to enumerated affirmative defenses, including prior consent by a party. A violation is generally a second-degree felony; civil remedies include damages, attorney’s fees, and, under the civil code, injunctive relief.",
+      "start_of_act_url": "https://tcss.legis.texas.gov/resources/PE/htm/PE.16.htm",
+      "state": "TX",
+      "status": "found"
+    },
+    {
+      "code_edition": "unknown",
+      "columns": [
+        {
+          "finding": "All participants’ consent is generally required. One party’s consent suffices for wire communications or conversations of an emergency nature, conveying specified threats or unlawful demands, occurring anonymously or repeatedly or at an extremely inconvenient hour, or relating to a hostage holder or barricaded person.",
+          "name": "consent",
+          "source_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030",
+          "value": "mixed",
+          "verbatim_quote": "may be recorded with the consent of one party to the conversation"
+        },
+        {
+          "finding": "The section covers private communications transmitted by telephone, telegraph, radio, or another device, and private conversations. It does not separately identify these categories as wire, oral, or electronic communications.",
+          "name": "definitions",
+          "source_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030",
+          "value": "multiple",
+          "verbatim_quote": "Private communication transmitted by telephone, telegraph, radio, or other device between two or more individuals"
+        },
+        {
+          "finding": "The section lists exceptions for specified emergency, threatening, anonymous, repeated, inconvenient-hour, hostage-holder, or barricaded-person communications; a separate subsection addresses bona fide news gathering when consent is expressly given or the recording device is readily apparent or obvious. The one-party exception in subsection (2) is limited to wire communications or conversations.",
+          "name": "exceptions",
+          "source_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030",
+          "value": "enumerated",
+          "verbatim_quote": "which occur anonymously or repeatedly or at an extremely inconvenient hour"
+        },
+        {
+          "finding": "A person who violates RCW 9.73.030 is guilty of a gross misdemeanor.",
+          "name": "criminal_penalty",
+          "source_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.080",
+          "value": "misdemeanor",
+          "verbatim_quote": "any person who violates RCW 9.73.030 is guilty of a gross misdemeanor"
+        },
+        {
+          "finding": "An injured person may bring a civil action for actual or capped liquidated damages, plus reasonable attorney fees and litigation costs. The section requires the claimant to allege injury to business, person, or reputation.",
+          "name": "civil_remedy",
+          "source_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.060",
+          "value": "damages",
+          "verbatim_quote": "A person so injured shall be entitled to actual damages, including mental pain and suffering endured by him or her"
+        }
+      ],
+      "exact_citation": "RCW 9.73.030; 9.73.060; 9.73.070; 9.73.080",
+      "operative_section_urls": [
+        "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030",
+        "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.070",
+        "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.080",
+        "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.060"
+      ],
+      "overview": "Washington generally requires all participants’ consent to intercept or record private communications or conversations. One party’s consent is sufficient for specified wire communications or conversations; violations are gross misdemeanors and may support a civil damages action.",
+      "start_of_act_url": "https://app.leg.wa.gov/RCW/default.aspx?cite=9.73.030",
+      "state": "WA",
+      "status": "found"
+    }
+  ],
+  "warnings": [
+    "definitions: 1/3 found rows use other"
+  ]
+}

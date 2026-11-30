@@ -1,0 +1,2047 @@
+{
+  "_comment": [
+    "50-state statutory source route registry created by Peter Scripps.",
+    "Observation dates describe earlier route checks, not a guarantee that a route works today.",
+    "Legacy last_verified values record mixed triage and route observations; later bounded investigations may instead appear in verification.observed_date_utc.",
+    "DC and territories are excluded. Procedure paths resolve relative to this file.",
+    "Procedures describe source interactions; retrieval automation is not included."
+  ],
+  "version": 2,
+  "state_count": 50,
+  "jurisdictions": [
+    {
+      "state": {
+        "code": "AL",
+        "name": "Alabama"
+      },
+      "official_domains": [
+        "alison.legislature.state.al.us"
+      ],
+      "discovery": {
+        "entry_url": "https://alison.legislature.state.al.us/code-of-alabama",
+        "strategy": "official_entry_and_graphql",
+        "instructions": "Start at the Code of Alabama entry and follow retrieval.procedure_path for the GraphQL POST query and version selection. The URL pattern names a browser page, not the body-bearing request; retain every returned version and its publisher date fields as the procedure requires."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/code-of-alabama?section={section}&version={effective_date}",
+        "pattern_level": "section",
+        "procedure_id": "alabama_graphql",
+        "procedure_path": "procedures/alabama-graphql.md",
+        "probe": {
+          "cite": "8-1A-1",
+          "snippet": "Uniform Electronic Transactions Act",
+          "values": {}
+        },
+        "legacy_access": "reported accessible without browser control via official GraphQL POST; page GET is a shell"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Use the GraphQL POST query in procedures/alabama-graphql.md. The Code page GET is an application shell. Require matching section identity, nonempty data and no GraphQL errors. Preserve content, history and every returned version with its publisher date fields. Use only returned effectiveDate values in version URLs; missing dates leave historical coverage unresolved. Earlier route check: 2026-09-04.",
+      "last_verified": "2026-09-04"
+    },
+    {
+      "state": {
+        "code": "AK",
+        "name": "Alaska"
+      },
+      "official_domains": [
+        "www.akleg.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.akleg.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher statutes navigation to confirm the section number, then supply that same number as both secStart and secEnd in retrieval.url_pattern. Apply the windows-1252 decoding instruction in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/basis/statutes.asp?media=print&secStart={sec}&secEnd={sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": "09.80.010",
+          "snippet": "electronic",
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": "windows-1252",
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control via print-range params; serves undeclared windows-1252 — decode cp1252",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "AZ",
+        "name": "Arizona"
+      },
+      "official_domains": [
+        "www.azleg.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.azleg.gov/arstitle/",
+        "strategy": "official_entry",
+        "instructions": "Select the title from the citation, then follow the publisher's chapter, article and section links to the section body. Preserve the displayed update and disclaimer labels and the terminal URL. The 2026-09-09 discovery check established current-site navigation only; if the requested historical edition is not offered, record historical_route_unestablished."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": null,
+        "pattern_level": "title",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "No citation-derived URL pattern is recorded. Discover the requested title, chapter, section and edition from the Legislature's statutes collection, then verify the complete section body. Earlier route triage: 2026-06-29.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "AR",
+        "name": "Arkansas"
+      },
+      "official_domains": [
+        "advance.lexis.com",
+        "arkleg.state.ar.us",
+        "www.arkleg.state.ar.us"
+      ],
+      "discovery": {
+        "entry_url": "https://advance.lexis.com",
+        "strategy": "interactive_browser_required",
+        "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
+      },
+      "retrieval": {
+        "mode": "interactive_browser",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "interactive_lexis",
+        "legacy_access": "Lexis-routed; interactive browser required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "unresolved",
+          "tested_examples": [
+            {
+              "cite": "25-19-105",
+              "regime": "FOIA"
+            },
+            {
+              "cite": "12-12-1804",
+              "regime": "Automated license-plate readers"
+            }
+          ],
+          "coverage_limits": [
+            "FOIA handbook scope does not establish access to unrelated code chapters.",
+            "Historical acts show enacted changes, not all intervening amendments or current consolidation.",
+            "Limited PDFs do not establish a general automated code-retrieval method; use the browser route for further investigation."
+          ],
+          "historical_test": "The Legislature's archive is explicitly uncodified historic legislation. Act 668 (2025, SB446) is an enacted amendment and includes private-landowner ALPR retention language; it is not the consolidated section as of a later date. The older AG handbook candidate returned 404. No historical consolidated-code method was confirmed.",
+          "next_materially_different_approach": "Look for a publisher-issued unannotated code export, or an official current agency compilation covering the independent ALPR provision. The already-tested FOIA PDF and uncodified acts cannot establish statewide consolidated coverage."
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: No general native code route confirmed. The Attorney General's 2026 FOIA handbook is a useful official PDF, and 2025 Act 668 is retrievable, but an independent complete current code provision was not established. No general native route was established by this check.",
+      "last_verified": "re-test 2026-08-20"
+    },
+    {
+      "state": {
+        "code": "CA",
+        "name": "California"
+      },
+      "official_domains": [
+        "leginfo.legislature.ca.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://leginfo.legislature.ca.gov",
+        "strategy": "official_entry",
+        "instructions": "Choose the requested code and section in the publisher navigation. Use the publisher code identifier as {code} and the section number as {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/faces/codes_displaySection.xhtml?lawCode={code}&sectionNum={sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": "1633.3",
+          "snippet": "electronic record",
+          "values": {
+            "code": "CIV"
+          }
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "HTTP section pattern checked 2026-07-29.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "CO",
+        "name": "Colorado"
+      },
+      "official_domains": [
+        "advance.lexis.com",
+        "content.leg.colorado.gov",
+        "leg.colorado.gov",
+        "olls.info",
+        "www.coloradosos.gov",
+        "www.sos.state.co.us"
+      ],
+      "discovery": {
+        "entry_url": "https://content.leg.colorado.gov/agencies/office-legislative-legal-services/colorado-revised-statutes",
+        "strategy": "official_entry",
+        "instructions": "Start at the OLLS entry, select the requested year and title, and follow retrieval.procedure_path to discover the title HTML and corresponding publisher formats. Preserve the publisher edition and effective-date alternatives."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://olls.info/crs/crs{year}-title-{NN}.htm",
+        "pattern_level": "title",
+        "procedure_id": "colorado_olls_html",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "C.R.S. 6-1-1303",
+          "snippet": "Definitions.",
+          "values": {
+            "year": "2026",
+            "NN": "06"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "24-72-203",
+              "regime": "Public records"
+            },
+            {
+              "cite": "24-72-204",
+              "regime": "Public records; long/nested"
+            },
+            {
+              "cite": "6-1-1303",
+              "regime": "Colorado Privacy Act; version-sensitive"
+            },
+            {
+              "cite": "6-1-1306",
+              "regime": "Colorado Privacy Act"
+            }
+          ],
+          "coverage_limits": [
+            "Two titles and four full sections tested; no all-title or arbitrary-date guarantee.",
+            "Retain source, editor, annotation, and future-effective notes. A publication year alone does not establish applicability on a requested date.",
+            "Decode HTML using its windows-1252 declaration. Raw responses remain the evidence; reading copies are derived.",
+            "Title 24's first uncompressed download was truncated despite HTTP 200; require curl success and a complete document before selecting text."
+          ],
+          "historical_test": "Retrieved the official 2024 title-download page and its title 6 DOCX. The 2026 definition section adds an Adult definition and changes numbering and other definitions. The 2024 text contains separate effective-date variants: retain them rather than infer one as-of rule from the folder year. This is an annual consolidated-code comparison, not merely a session act. Only 2026 HTML was tested; the 2024 page advertised PDF/DOCX.",
+          "next_materially_different_approach": "Use the OLLS year index for new titles and editions; confirm each new publication rather than returning to blocked Lexis.",
+          "publisher_version_label": "Colorado Revised Statutes 2026; historical comparison: publisher 2024 title 6 DOCX"
+        },
+        "procedure_path": "procedures/colorado-olls-html.md"
+      },
+      "normalization": {
+        "encoding": "windows-1252",
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: OLLS links complete annual title HTML at olls.info. Use the year-specific HTML route; the earlier check compared selected sections against publisher DOCX in titles 6 and 24.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "CT",
+        "name": "Connecticut"
+      },
+      "official_domains": [
+        "www.cga.ct.gov",
+        "prdext2.cga.ct.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.cga.ct.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher statutes navigation to identify the chapter and section anchor. Retain their exact spelling and padding when filling {ch} and {sec} in retrieval.url_pattern; consult known_procedure_notes for the TLS guidance."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/current/pub/chap_{ch}.htm#sec_{sec}",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": "1-266",
+          "snippet": "electronic",
+          "values": {
+            "ch": "015"
+          }
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier HTTP retrieval succeeded. A 2026-07-29 Python urllib check reported a complete TLS chain; an older certificate workaround was no longer needed. Keep TLS verification enabled and evaluate any new certificate failure in the current environment.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "DE",
+        "name": "Delaware"
+      },
+      "official_domains": [
+        "delcode.delaware.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://delcode.delaware.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the requested title and chapter through the official code navigation. Use those publisher identifiers in retrieval.url_pattern, then locate the requested section within the chapter body."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/title{t}/c{ch}/index.html",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "FL",
+        "name": "Florida"
+      },
+      "official_domains": [
+        "flrules.org",
+        "www.flrules.org",
+        "www.leg.state.fl.us"
+      ],
+      "discovery": {
+        "entry_url": "https://www.leg.state.fl.us",
+        "strategy": "official_entry",
+        "instructions": "Find the requested section in the publisher statutes navigation and use its URL to obtain {range}, {chpad}, and {secpad}. Preserve the publisher padding and follow the request details and example values in retrieval and known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/Statutes/index.cfm?App_mode=Display_Statute&URL={range}/{chpad}/Sections/{secpad}.html",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": "668.50",
+          "snippet": "electronic record",
+          "values": {
+            "range": "0600-0699",
+            "chpad": "0668",
+            "secpad": "0668.50"
+          }
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Verified 2026-07-29 via index.cfm?App_mode=Display_Statute. Needs range + zero-padded chapter + padded section, none of which are derivable from the bare cite. reported accessible without browser control",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "GA",
+        "name": "Georgia"
+      },
+      "official_domains": [
+        "advance.lexis.com",
+        "legis.ga.gov",
+        "www.legis.ga.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://advance.lexis.com",
+        "strategy": "interactive_browser_required",
+        "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
+      },
+      "retrieval": {
+        "mode": "interactive_browser",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "interactive_lexis",
+        "legacy_access": "Lexis-routed; interactive browser required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "unresolved",
+          "tested_examples": [
+            {
+              "cite": "50-18-70 and 50-18-72",
+              "regime": "Open records"
+            },
+            {
+              "cite": "10-12-3",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "No successful general code-text route; retain interactive_browser.",
+            "Public summary/document APIs do not by themselves prove underlying complete code access.",
+            "The 2025 summary reports amendments; it does not supply the complete current statutory text."
+          ],
+          "historical_test": "The official 2025 Summary of General Statutes is retrievable as PDF. It reports Act 115/HB288 amending 50-18-72, effective May 12, 2025, and separately lists SB12 amendments to 50-18-70/71. A legislative summary is neither full enacted text nor a consolidated historical code.",
+          "next_materially_different_approach": "Seek an official unannotated code file or a publisher print/export service that returns complete sections. Retrying the annual-summary API would not alone resolve this blocker."
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Legislature's application and summary API did not yield consolidated statutory text. Its public document service supplies legislative summaries, while Lexis returned only a startup shell. No general native route was established by this check.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "HI",
+        "name": "Hawaii"
+      },
+      "official_domains": [
+        "data.capitol.hawaii.gov",
+        "www.capitol.hawaii.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://data.capitol.hawaii.gov/hrsall/",
+        "strategy": "official_entry",
+        "instructions": "Start at the HRS index and follow retrieval.procedure_path to discover the volume, chapter directory and exact section filename on the static data host. Check the publisher edition label rather than inferring it from a file timestamp."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://data.capitol.hawaii.gov/hrscurrent/{volume}/{chapter}/{filename}.htm",
+        "pattern_level": "section",
+        "procedure_id": "hawaii_static_html",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "HRS 92F-13",
+          "snippet": "Government records; exceptions",
+          "values": {
+            "volume": "Vol02_Ch0046-0115",
+            "chapter": "HRS0092F",
+            "filename": "HRS_0092F-0013"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "92F-12",
+              "regime": "Public records"
+            },
+            {
+              "cite": "92F-13",
+              "regime": "Public records"
+            },
+            {
+              "cite": "92F-14",
+              "regime": "Public records; long/nested and version-sensitive"
+            },
+            {
+              "cite": "489E-3",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "489E-12",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "Five sections in two chapters tested; inspect each section's beginning, final subsection, history and neighboring links.",
+            "The current index says 2025 even though files show January 2026 modification dates. Do not rename the edition from a timestamp.",
+            "UTF-8 BOM in the tested files; preserve bracketed text, section marks, numbering and annotations.",
+            "No working general archive index or arbitrary-date HTML route established. One historical chapter PDF is a separately derived format.",
+            "Completeness rests on complete section documents and inspected boundaries; no separate current-format whole-text comparison was available for Hawaii."
+          ],
+          "historical_test": "Retrieved the full chapter 92F PDF stored under /sessions/session2017/HRS-Chapter-PDF's/HRS_0092F.pdf. Its 92F-14(b)(4) retains the county-police-officer limitation absent from the current HTML; its history ends in 2015, while current HTML includes the 2020 amendment. Describe it as the chapter PDF in the session2017 archive, not a verified HRS 2017 edition. The general hrsarchive index returned 500.",
+          "next_materially_different_approach": "Use current static chapter directories; revisit the archive index only after recovery or discovery of a materially different official archive.",
+          "publisher_version_label": "Hawaii Revised Statutes 2025 (hrsall publisher label); hrscurrent is a moving alias"
+        },
+        "procedure_path": "procedures/hawaii-static-html.md"
+      },
+      "normalization": {
+        "encoding": "utf-8-sig",
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Legislature's data.capitol.hawaii.gov static HTML host supplies section bodies without browser control. Confirmed in public records and electronic transactions; use this host and discover section URLs from its directories.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "ID",
+        "name": "Idaho"
+      },
+      "official_domains": [
+        "legislature.idaho.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://legislature.idaho.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the official statutes navigation to identify the title, chapter and section URL. Preserve the publisher identifiers when applying retrieval.url_pattern and the browser-style user-agent condition in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutesrules/idstat/Title{t}/T{t}CH{ch}/SECT{sec}/",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control (browser-style user agent; 2026-06-29 timeout did not recur)",
+      "last_verified": "re-test 2026-07-01"
+    },
+    {
+      "state": {
+        "code": "IL",
+        "name": "Illinois"
+      },
+      "official_domains": [
+        "www.ilga.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.ilga.gov/Legislation/ILCS/Chapters",
+        "strategy": "official_entry",
+        "instructions": "Start at the ILCS chapter index, discover the act and chapter identifiers, and follow retrieval.procedure_path for the print request and documented user agent. Select the section from the returned act while preserving repeated versions and their labels."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/Legislation/ILCS/Articles?ActID={id}&ChapterID={ch}&Print=True",
+        "pattern_level": "act",
+        "procedure_id": "illinois_print",
+        "legacy_access": "direct HTTP using printer-friendly route and documented user agent",
+        "probe": {
+          "cite": "740 ILCS 14/15",
+          "snippet": "Retention; collection; disclosure; destruction.",
+          "values": {
+            "id": "3004",
+            "ch": "57"
+          }
+        },
+        "procedure_path": "procedures/illinois-print.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Use Print=True and the documented user agent in procedures/illinois-print.md. The route returns act-level HTML; select the requested section and preserve repeated versions, nested text, source notes and effective dates. Plain/default-client requests previously returned 403; older ilcs3.asp URLs returned 500. Public acts use /Legislation/publicacts/view/{act-number}; this is enactment access, not a general prior-year consolidated-code service. ILGA publisher provenance does not establish an authoritative edition. Earlier route check: 2026-09-06.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "IN",
+        "name": "Indiana"
+      },
+      "official_domains": [
+        "iga.in.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://iga.in.gov",
+        "strategy": "official_entry",
+        "instructions": "Identify the requested publisher edition year and title, then follow retrieval.procedure_path for the tested direct title request, content checks, section boundaries, and optional official bulk archive."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/ic/{year}/Title_{t}.html",
+        "pattern_level": "title",
+        "procedure_id": "indiana_pinned_title",
+        "legacy_access": "Direct title HTML and the official HTML ZIP retrieved without browser control on 2026-09-10 using the research User-Agent documented in the procedure.",
+        "probe": {
+          "cite": "26-2-8-101",
+          "snippet": "electronic",
+          "values": {
+            "year": "2026",
+            "t": "26"
+          }
+        },
+        "procedure_path": "procedures/indiana-pinned-title.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Fetch https://iga.in.gov/ic/{year}/Title_{t}.html using the tested research User-Agent; follow procedures/indiana-pinned-title.md. Plain curl returned a JavaScript shell with HTTP 200 in the observed session. Verify the actual title and requested section body. The div.section contains only the citation and heading: retain following sibling nodes through the next section, chapter, article, or title boundary, including amendment history. Use an explicit publisher edition; old years can return superseded text successfully. An official HTML ZIP is optional for bulk retrieval. No downloader or parser is bundled.",
+      "last_verified": "2026-09-10"
+    },
+    {
+      "state": {
+        "code": "IA",
+        "name": "Iowa"
+      },
+      "official_domains": [
+        "www.legis.iowa.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.legis.iowa.gov/law/iowacode",
+        "strategy": "official_entry",
+        "instructions": "Start at the Iowa Code index and follow retrieval.procedure_path to discover the requested year and chapter XML link. Keep the XML edition limits and the separately identified publisher PDF route distinct."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://www.legis.iowa.gov/docs/publications/ICC/{year}/attachments/{chapter}_slim.xml",
+        "pattern_level": "chapter",
+        "procedure_id": "iowa_chapter_xml",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "Iowa Code 22.7",
+          "snippet": "Confidential records.",
+          "values": {
+            "year": "2026",
+            "chapter": "22"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "22.1",
+              "regime": "Public records"
+            },
+            {
+              "cite": "22.7",
+              "regime": "Public records; long/nested"
+            },
+            {
+              "cite": "715D.3",
+              "regime": "Consumer privacy"
+            }
+          ],
+          "coverage_limits": [
+            "Two 2026 chapters and three selected sections tested; use actual index links rather than claiming all years exist.",
+            "2024 XML failed even though advertised; historical PDF support does not establish historical XML support.",
+            "Publisher distinguishes official editions and authenticated PDFs. Do not label slim XML an authenticated or legally authoritative edition merely because it is government-hosted.",
+            "Retain namespace-aware section identifiers, nested subsection HTML, notes, source history, and any conditional future-repeal statements."
+          ],
+          "historical_test": "The chapter index publishes a 2024 XML link, but that link returned 404. The 2024 chapter 22 PDF works and labels itself Iowa Code 2024. Its 22.7 lacks the 2026 text's NEW subsections 76 and 77; the 2026 PDF adds 2024/2025 source history. Annual consolidated PDF comparison is established, not arbitrary-year XML. XML checkinTime/version attributes are internal editorial metadata, not the edition year.",
+          "next_materially_different_approach": "Use index-linked 2026 XML now; investigate repaired or newly published archive XML only when the endpoint changes.",
+          "publisher_version_label": "Iowa Code 2026; comparison Iowa Code 2024; XML is publisher-supplied but not shown as the designated official edition"
+        },
+        "procedure_path": "procedures/iowa-chapter-xml.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Legislature's chapter index exposes complete slim XML. Current chapters 22 and 715D passed full selected-paragraph comparisons against publisher PDFs; use the XML with the historical and edition-status limits below.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "KS",
+        "name": "Kansas"
+      },
+      "official_domains": [
+        "ksrevisor.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://ksrevisor.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the Revisor statutes navigation to find the requested chapter, article and section link. Read the identifiers and padding from that publisher URL before applying retrieval.url_pattern; do not add padding a second time to an already formatted value."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutes/chapters/ch{ch}/0{ch}_00{art}_00{sec}.html",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "KY",
+        "name": "Kentucky"
+      },
+      "official_domains": [
+        "apps.legislature.ky.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://apps.legislature.ky.gov/law/statutes/",
+        "strategy": "official_entry",
+        "instructions": "Select the chapter from the citation and follow the section's publisher-supplied statute.aspx link; its opaque id is discovered, not derived from the citation. Preserve the downloaded section PDF, the session-coverage and database-update labels, and the terminal URL. The 2026-09-09 discovery check established current-site navigation only; stop if the requested edition is not offered or the document is incomplete."
+      },
+      "retrieval": {
+        "mode": "direct_download",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "plain_get",
+        "legacy_access": "PDF",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "unresolved_native_pdf_available",
+          "tested_examples": [
+            {
+              "cite": "KRS 61.872",
+              "regime": "Open records"
+            },
+            {
+              "cite": "61.878 / 369.103",
+              "regime": "Independent/nested native confirmation"
+            }
+          ],
+          "coverage_limits": [
+            "PDF download is available; no native HTML or structured-text retrieval method was confirmed.",
+            "Search JSON contains titles and PDF links, not full statutory sections.",
+            "A prior source-search inference that an .aspx route was HTML is contradicted by this response's PDF content type/signature."
+          ],
+          "historical_test": "Retrieved official 2021 HB312, enacted as Act 160, including amendments to the public-records provisions. This is historical enacted text, not a consolidated 2021 code edition. The existing section PDF remains useful for derived extraction.",
+          "next_materially_different_approach": "Keep PDF-to-text retrieval for present use. A materially different native attempt needs a publisher-provided HTML export or full-text data feed, not another search or format parameter."
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The existing direct-download route works, but statute.aspx returns PDF. Neither a format query, legacy HTML path nor the public search JSON yielded native statutory bodies. No general native route was established by this check.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "LA",
+        "name": "Louisiana"
+      },
+      "official_domains": [
+        "www.legis.la.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.legis.la.gov/legis/LawSearch.aspx?u=true",
+        "strategy": "official_site_search",
+        "instructions": "Choose the correct law body, such as Revised Statutes, then use View a Specific Law, the table of contents, or search with the exact citation. Follow the returned provision page and preserve the site's update label, disclaimer, and terminal URL. The 2026-09-09 discovery check established this publisher workflow only; stop rather than guessing a URL if the requested provision or edition is not offered."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "plain_get",
+        "legacy_access": "search-required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "No citation-derived URL pattern is recorded. Use the Legislature's law search to discover the requested citation and edition, then verify the complete statutory body. Earlier route triage: 2026-06-29.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "ME",
+        "name": "Maine"
+      },
+      "official_domains": [
+        "legislature.maine.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://legislature.maine.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the title and section from the publisher statutes navigation. Use the publisher title identifier as {t} and section identifier as {secnum} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/legis/statutes/{t}/title{t}sec{secnum}.html",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "MD",
+        "name": "Maryland"
+      },
+      "official_domains": [
+        "mgaleg.maryland.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://mgaleg.maryland.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher laws navigation to select the requested article and section. Obtain the article identifier from the publisher link rather than assuming it is the citation abbreviation, then use retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/mgawebsite/Laws/StatuteText?article={art}&section={sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "MA",
+        "name": "Massachusetts"
+      },
+      "official_domains": [
+        "malegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://malegislature.gov/Laws/GeneralLaws/",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher's General Laws hierarchy to select the cited chapter and section; do not infer an intermediate part or title when the index can supply it. Preserve the section URL and publication-status notice and verify the exact heading and complete body. The 2026-09-09 discovery check established current-site navigation only; stop if the requested edition cannot be identified."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "No citation-derived URL pattern is recorded. Discover the requested part, title, chapter, section and edition through the General Laws navigation, then verify the complete section body. Earlier route triage: 2026-06-29.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "MI",
+        "name": "Michigan"
+      },
+      "official_domains": [
+        "www.legislature.mi.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.legislature.mi.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested MCL section through the publisher laws navigation and use its section identifier in retrieval.url_pattern. Retain the browser-style user-agent condition in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/Laws/MCL?objectName=mcl-{sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control (browser-style user agent)",
+      "last_verified": "re-test 2026-07-01"
+    },
+    {
+      "state": {
+        "code": "MN",
+        "name": "Minnesota"
+      },
+      "official_domains": [
+        "www.revisor.mn.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.revisor.mn.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested section in the Revisor statutes navigation and use its publisher citation identifier as {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutes/cite/{sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "MS",
+        "name": "Mississippi"
+      },
+      "official_domains": [
+        "advance.lexis.com"
+      ],
+      "discovery": {
+        "entry_url": "https://advance.lexis.com",
+        "strategy": "interactive_browser_required",
+        "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
+      },
+      "retrieval": {
+        "mode": "interactive_browser",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "interactive_lexis",
+        "legacy_access": "Lexis-routed; interactive browser required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "unresolved",
+          "tested_examples": [
+            {
+              "cite": "25-61-5 and 25-61-10",
+              "regime": "Public records"
+            },
+            {
+              "cite": "75-12-3",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "Host timeout/DNS results do not establish that the site lacks the text.",
+            "Search-result text and historical bill language cannot verify a complete current code section.",
+            "Section-specific repeal dates and legal currency were not established by this retrieval check."
+          ],
+          "historical_test": "Retrieved SB2486 (2024) HTML labeled As Sent to Governor, containing public-records amendments. The captured version label is a bill stage, not proof of enactment or a consolidated 2024 code. No historical consolidated version confirmed.",
+          "next_materially_different_approach": "Retrieve the Ethics Commission's full current acts from a working host/network or a publisher-linked alternate file, then confirm another statute. This is a transport-limited candidate, not a finding that HTML is unavailable."
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Ethics Commission's plausible HTML routes could not be retrieved in the September 6, 2026 check; this does not establish that the routes are unavailable from other environments. Official legislative bill HTML works, but it is not current consolidated code. No general native route was established by this check.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "MO",
+        "name": "Missouri"
+      },
+      "official_domains": [
+        "revisor.mo.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://revisor.mo.gov",
+        "strategy": "official_entry",
+        "instructions": "Choose the requested chapter through the Revisor navigation and use its identifier in retrieval.url_pattern. Locate the complete requested section within the chapter response."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/main/OneChapter.aspx?chapter={ch}",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "MT",
+        "name": "Montana"
+      },
+      "official_domains": [
+        "mca.legmt.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://mca.legmt.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher code hierarchy to find the requested title, chapter, part and section. Read the formatted identifiers from its section link and preserve their padding in retrieval.url_pattern rather than guessing how a bare citation maps to the path."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/bills/mca/title_{tttt}/chapter_{cccc}/part_{pppp}/section_{ssss}/{tttt}-{cccc}-{pppp}-{ssss}.html",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "NE",
+        "name": "Nebraska"
+      },
+      "official_domains": [
+        "nebraskalegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://nebraskalegislature.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested statute through the Legislature laws navigation and use the publisher section identifier as {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/laws/statutes.php?statute={sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "NV",
+        "name": "Nevada"
+      },
+      "official_domains": [
+        "www.leg.state.nv.us"
+      ],
+      "discovery": {
+        "entry_url": "https://www.leg.state.nv.us",
+        "strategy": "official_entry",
+        "instructions": "Select the requested NRS chapter through the publisher navigation and preserve its identifier in retrieval.url_pattern. Locate the requested section in the chapter body and apply the windows-1252 decoding guidance in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/nrs/nrs-{ch}.html",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": "windows-1252",
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control; serves undeclared windows-1252 — decode cp1252 or quotes with curly apostrophes corrupt",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "NH",
+        "name": "New Hampshire"
+      },
+      "official_domains": [
+        "gc.nh.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://gc.nh.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher RSA table of contents to identify the Roman-numeral title, chapter and section path. Preserve the publisher path components as {titleRoman}, {ch}, and {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/rsa/html/{titleRoman}/{ch}/{sec}.htm",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "NJ",
+        "name": "New Jersey"
+      },
+      "official_domains": [
+        "lis.njleg.state.nj.us",
+        "pub.njleg.state.nj.us"
+      ],
+      "discovery": {
+        "entry_url": "https://www.njleg.state.nj.us/",
+        "strategy": "official_entry",
+        "instructions": "Start at the Legislature entry and follow retrieval.procedure_path for NXT XML navigation and the body-bearing document request. Discover node identifiers from the chosen collection and retain the URL quoting and navigation-truncation instructions."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://lis.njleg.state.nj.us/nxt/gateway.dll/{path}?f=templates$fn=document-frame.htm$3.0",
+        "pattern_level": "section",
+        "procedure_id": "new_jersey_nxt",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "N.J.S.A. 47:1A-5",
+          "snippet": "Times during which records may be inspected",
+          "values": {
+            "path": "statutes/1/45081/45105"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "47:1A-1.1",
+              "regime": "OPRA definitions; long"
+            },
+            {
+              "cite": "47:1A-5",
+              "regime": "OPRA; long/nested"
+            },
+            {
+              "cite": "12A:12-3",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "12A:12-12",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "Two statutory regimes and four section documents tested. No entire-code or arbitrary-date guarantee.",
+            "XML navigation can truncate at maxnodes; detect a 'more' node and traverse further before treating a citation as absent.",
+            "Publisher node IDs are discovery results, not values derivable from citations. Re-discover after collection updates.",
+            "Current section documents were inspected through their final subsections and histories, with repeat retrieval; no independent current whole-text export comparison was established.",
+            "Retain the exact collection currency label, which differs from each section's last amendment."
+          ],
+          "historical_test": "Retrieved official P.L.2024 c.16 HTML from /Bills/2024/AL24/16_.HTM. It is an enacted amendment with insertion/deletion markup and includes the OPRA changes reflected in the current sections. Preserve that markup; flattened bill text is not a clean prior code version. No prior-year consolidated NXT collection was established.",
+          "next_materially_different_approach": "Use NXT XML discovery and document-frame retrieval; historical consolidation remains a distinct unresolved capability.",
+          "publisher_version_label": "NEW JERSEY GENERAL AND PERMANENT STATUTES (UPDATED THROUGH  P.L.2025, c.405, and J.R.22)"
+        },
+        "procedure_path": "procedures/new-jersey-nxt.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: Public NXT XML navigation reveals body-bearing document-frame HTML. Independent OPRA and electronic-transactions sections were retrieved, with repeatable long-section bodies; use the discovered NXT route.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "NM",
+        "name": "New Mexico"
+      },
+      "official_domains": [
+        "laws.nmonesource.com",
+        "nmonesource.com"
+      ],
+      "discovery": {
+        "entry_url": "https://nmonesource.com/nmos/nmsa/en/nav_date.do?iframe=true",
+        "strategy": "official_entry",
+        "instructions": "Start at the NMSA chapter navigation and follow retrieval.procedure_path to discover the chapter item, document ID and citation anchor. Use the documented JSON fragment request and continuation handling rather than assuming one fragment contains exactly one section."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://nmonesource.com/w/nmos/{documentId}/document/chunk/getContentByDocumentFragmentAnchorText?anchorText={anchor}",
+        "pattern_level": "document_fragment",
+        "procedure_id": "new_mexico_qweri",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "NMSA 1978, 14-2-1",
+          "snippet": "Right to inspect public records; exceptions.",
+          "values": {
+            "documentId": "1518602",
+            "anchor": "zoupio-_Toc239349432"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "14-2-1",
+              "regime": "IPRA; nested/version-sensitive"
+            },
+            {
+              "cite": "14-2-8",
+              "regime": "IPRA"
+            },
+            {
+              "cite": "14-16-3",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "14-16-7",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "14-16-12",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "Five sections in two regimes, within chapter 14, tested. No all-chapter or arbitrary-date consolidation guarantee.",
+            "One fragment request may return several sections or split annotations across chunks. Follow nextChunkFirstAnchorText when needed; do not assume one request equals one section.",
+            "Preserve exact section anchors, headings, History and annotations. Separate statutory selections from annotations explicitly.",
+            "The fragments' upload timestamp is not an effective date or a representation that all laws through that date are incorporated.",
+            "Historical session-law amendment text must retain enactment labels and must not be relabeled as a consolidated code year."
+          ],
+          "historical_test": "Used the same public mechanism for LAWS 2023, CHAPTER 67 (HJC/House Bill 232, w/ec; Approved March 30, 2023) and LAWS 2025, CHAPTER 60 (Senate Bill 57; Approved April 7, 2025). The 2023 amendment of 14-2-1 ends at L, as otherwise provided by law. The current consolidated section ends at N and contains intervening medical-provider/child-advocate provisions; the 2025 ch.60 amendment alone is not the complete current consolidation. These are meaningful historical enactment comparisons, not year-specific consolidated snapshots.",
+          "next_materially_different_approach": "Use discovered fragment anchors for current chapters; a historical consolidated collection would require a separately identified publisher dataset.",
+          "publisher_version_label": "NMSA 1978, Chapter 14 — Records, Legal Notices and Oaths; documentFragmentsUploadDate 2026-09-03T21:37:42.481379Z is upload metadata"
+        },
+        "procedure_path": "procedures/new-mexico-qweri.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: NMOneSource's public Qweri fragment endpoint returns statutory HTML inside JSON. Five selected sections in public records and electronic transactions match the publisher's chapter PDF; handle chunks and versions explicitly.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "NY",
+        "name": "New York"
+      },
+      "official_domains": [
+        "legislation.nysenate.gov",
+        "opengovernment.ny.gov",
+        "www.nysenate.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://legislation.nysenate.gov/static/docs/html/laws.html",
+        "strategy": "official_entry",
+        "instructions": "Start with the publisher OpenLegislation documentation and follow retrieval.procedure_path to identify the law document ID and retrieve the public section PDF. Apply the procedure's page-completeness checks and limits on historical date parameters."
+      },
+      "retrieval": {
+        "mode": "direct_download",
+        "url_pattern": "https://legislation.nysenate.gov/pdf/laws/{documentId}",
+        "pattern_level": "section",
+        "procedure_id": "new_york_openlegislation_pdf",
+        "legacy_access": "direct public HTTP; PDF conversion required",
+        "probe": {
+          "cite": "Public Officers Law 87",
+          "snippet": "Access to agency records.",
+          "values": {
+            "documentId": "PBO87"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_pdf",
+          "tested_examples": [
+            {
+              "cite": "PBO 86",
+              "regime": "FOIL definitions"
+            },
+            {
+              "cite": "PBO 87",
+              "regime": "FOIL; long/nested"
+            },
+            {
+              "cite": "GBS 899-aa",
+              "regime": "Breach notification; independent regime"
+            }
+          ],
+          "coverage_limits": [
+            "Three complete publisher PDFs in two regimes tested. Output from pdftotext is derived text, not native HTML/JSON.",
+            "PDFs identify the sections but did not establish a historical edition/as-of label. Keep retrieval time and original PDFs.",
+            "Do not infer historical support from a successful response to an unrecognized query parameter.",
+            "No independent full-body comparison against a second current source was established; confirmation used complete PDFs, parsed page counts, boundaries, repeat retrieval, and visual inspection of the long controls' final pages.",
+            "Native API access remains key-dependent; no registration, credentials or CAPTCHA bypass was attempted."
+          ],
+          "historical_test": "Adding ?date=2020-01-01 to /pdf/laws/PBO87 returned identical extracted text to the undated request. The raw PDFs differ only in generated /ID metadata. This does not establish a 2020 version or date filtering. The documented JSON history API requires an API key and returned 401 without one. Historical retrieval through the PDF date parameter is unconfirmed.",
+          "next_materially_different_approach": "Use PDF extraction for current section retrieval. Native and historical retrieval need authorized OpenLegislation API access.",
+          "publisher_version_label": "Publisher-generated law PDF at observation time; no historical edition/date label established"
+        },
+        "procedure_path": "procedures/new-york-openlegislation-pdf.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Senate's documented /pdf/laws/{documentId} endpoint returns complete, text-bearing section PDFs without an API key. Use PDF-to-text conversion; native JSON still requires credentials.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "NC",
+        "name": "North Carolina"
+      },
+      "official_domains": [
+        "www.ncleg.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.ncleg.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the requested General Statutes chapter through the Legislature navigation and use its identifier in retrieval.url_pattern. Locate the cited section through the publisher chapter content and links."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/Laws/GeneralStatuteSections/Chapter{ch}",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "ND",
+        "name": "North Dakota"
+      },
+      "official_domains": [
+        "ndlegis.gov",
+        "www.ndlegis.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://ndlegis.gov/legislative-api-documentation",
+        "strategy": "official_entry",
+        "instructions": "Start with the Legislature API documentation and follow retrieval.procedure_path for the complete-code JSON request. Require a complete download, then select the returned section by its ID while preserving the HTML, text and PDF provenance fields."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://ndlegis.gov/api/data/century_code.json",
+        "pattern_level": "code",
+        "procedure_id": "north_dakota_century_code_json",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "N.D.C.C. 44-04-18",
+          "snippet": "Access to public records",
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "44-04-18",
+              "regime": "Public records; long/nested"
+            },
+            {
+              "cite": "44-04-18.1",
+              "regime": "Public records"
+            },
+            {
+              "cite": "9-16-03",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "9-16-12",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "Four section bodies in chapters 44-04 and 9-16 compared; the entire JSON was parsed, but every other section was not substantively verified.",
+            "Download is about 70 MB uncompressed. Reject timeout/truncated bodies even when HTTP status is 200.",
+            "Keep text, html, id, title, section_num, page and chapter source_url together. Select by the returned id rather than reconstructing numbering from position.",
+            "Some sections may include conditional/future versions; inspect their text. No historical API or arbitrary-date service tested.",
+            "API generation metadata and state publisher provenance do not independently prove legal currency."
+          ],
+          "historical_test": "The official historical-code index offers older codifications/scans (including nineteenth/early-twentieth-century volumes), but no modern consolidated API version covering the selected provisions was established. The API's last_updated is generation metadata; it is not an as-of-law date. This historical gap limits the claim and does not block the useful current JSON method.",
+          "next_materially_different_approach": "Use the documented JSON now; revisit historical coverage only with a versioned publisher dataset or identified modern archived chapter PDFs.",
+          "publisher_version_label": "North Dakota Century Code API; last_updated 2026-07-31T11:12:02 (generation metadata)"
+        },
+        "procedure_path": "procedures/north-dakota-century-code-json.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Legislature documents a public complete-code JSON endpoint containing section text, HTML and PDF provenance. Four selected sections from two chapters match the official chapter PDFs; require a complete download before using the JSON.",
+      "last_verified": "2026-09-06"
+    },
+    {
+      "state": {
+        "code": "OH",
+        "name": "Ohio"
+      },
+      "official_domains": [
+        "codes.ohio.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://codes.ohio.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested Revised Code section in the official code navigation and use its publisher section identifier as {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/orc/{sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "OK",
+        "name": "Oklahoma"
+      },
+      "official_domains": [
+        "www.oklegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.oklegislature.gov/osstatuestitle.html",
+        "strategy": "official_entry",
+        "instructions": "Select the title named by the citation and follow the publisher's complete-title download. Preserve the title file, its update label, and the terminal URL; locate the exact section through the next section boundary. The 2026-09-09 discovery check established current-site title downloads only; discover the title link rather than assuming its filename, and stop if the requested edition is not offered."
+      },
+      "retrieval": {
+        "mode": "direct_download",
+        "url_pattern": null,
+        "pattern_level": "title",
+        "procedure_id": "plain_get",
+        "legacy_access": "complete-title PDF; PDF-to-text conversion required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "No citation-derived URL pattern is recorded. Discover the requested title, section and edition through the Legislature's statutes collection, then verify the complete section body. Earlier route triage: 2026-06-29.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "OR",
+        "name": "Oregon"
+      },
+      "official_domains": [
+        "www.oregonlegislature.gov",
+        "olis.oregonlegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.oregonlegislature.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the requested ORS chapter through the Legislature statutes navigation and preserve its identifier in retrieval.url_pattern. Locate the requested section in the chapter HTML and apply the windows-1252 decoding guidance in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/bills_laws/ors/ors{ch}.html",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": "windows-1252",
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control; serves windows-1252 — decode cp1252. Public-records review petitions: AG = ORS 192.411, DA (local bodies) = 192.415 (192.401 is the health-board special path)",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "PA",
+        "name": "Pennsylvania"
+      },
+      "official_domains": [
+        "www.palegis.us"
+      ],
+      "discovery": {
+        "entry_url": "https://www.palegis.us/statutes",
+        "strategy": "official_entry",
+        "instructions": "For a Pennsylvania Consolidated Statutes citation, open the consolidated-statutes index and follow the chosen title's HTML link. The view-statute page is a wrapper: inspect its IFrame_StatuteText element and loadIframe function to discover the title-text request, including the query prefix and iFrame=true parameter. Retrieve that body with the documented user agent, then select the exact section beyond the table of contents. Preserve the title, version labels and full section boundaries. Use the unconsolidated-statutes branch only for an act or P.L. citation; do not substitute it for a consolidated title. If the requested edition is not offered, report that limitation."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutes/consolidated/view-statute?25&iFrame=true&txtType=HTM&ttl={title}",
+        "pattern_level": "title",
+        "procedure_id": "plain_get",
+        "legacy_access": "publisher navigation required; consolidated title HTML/PDF/DOCX offered",
+        "probe": {
+          "cite": "13 Pa.C.S. § 1102",
+          "snippet": "Scope of division.",
+          "values": {
+            "title": "13"
+          }
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-10 UTC: The statutes/consolidated page returns the titles index even with ttl and txtType parameters. The view-statute page loads title text through an iframe. The recorded body pattern includes the literal query prefix 25 and iFrame=true exposed by its loadIframe function; re-discover these parameters from the title page if the publisher changes them. curl with User-Agent Mozilla/5.0 (compatible; legal-source-research/1.0), redirects, compression and verified TLS retrieved Title 13 HTML (3,418,090 bytes), including the full sections 1101 and 1102 beyond the table of contents and later section text. The wrapper returned 403 to a default-client request; the documented user agent succeeded, without establishing its causal necessity. Only Title 13 was checked; this does not verify other titles, legal currency or historical editions.",
+      "last_verified": "2026-09-10"
+    },
+    {
+      "state": {
+        "code": "RI",
+        "name": "Rhode Island"
+      },
+      "official_domains": [
+        "webserver.rilegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://webserver.rilegislature.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher statutes navigation to identify the title, chapter and section URL. Preserve the publisher path components as {t}, {ch}, and {sec} in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/Statutes/TITLE{t}/{t}-{ch}/{sec}.htm",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "SC",
+        "name": "South Carolina"
+      },
+      "official_domains": [
+        "www.scstatehouse.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.scstatehouse.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the requested title and chapter through the publisher code navigation. Preserve the numeric formatting shown in its link when filling {tt} and {ccc} in retrieval.url_pattern, then locate the complete requested section in the chapter body."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/code/t{tt}c{ccc}.php",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "SD",
+        "name": "South Dakota"
+      },
+      "official_domains": [
+        "sdlegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://sdlegislature.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the Legislature statutes navigation to identify the requested section, then use its identifier in the API HTML pattern in retrieval.url_pattern. Follow known_procedure_notes to distinguish the API body from the JavaScript-rendered human-facing page."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/api/Statutes/{sec}.html",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "reported accessible without browser control via API; the human-facing `/Statutes` pages remain JS",
+      "last_verified": "re-test 2026-07-01"
+    },
+    {
+      "state": {
+        "code": "TN",
+        "name": "Tennessee"
+      },
+      "official_domains": [
+        "advance.lexis.com",
+        "publications.tnsosfiles.com"
+      ],
+      "discovery": {
+        "entry_url": "https://advance.lexis.com",
+        "strategy": "interactive_browser_required",
+        "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
+      },
+      "retrieval": {
+        "mode": "interactive_browser",
+        "url_pattern": null,
+        "pattern_level": null,
+        "procedure_id": "interactive_lexis",
+        "legacy_access": "Lexis-routed; interactive browser required",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "unresolved",
+          "tested_examples": [
+            {
+              "cite": "10-7-503 and 10-7-504",
+              "regime": "Public records"
+            },
+            {
+              "cite": "47-10-103",
+              "regime": "Electronic transactions"
+            }
+          ],
+          "coverage_limits": [
+            "The exception dataset has GovernmentEntity, SubjectMatter, ExceptionDescription and Source fields. Some descriptions quote provisions, but completeness across a whole section is unestablished.",
+            "The library's law-on-disk/catalog information is not an online full-code text endpoint.",
+            "The structured exception records and historical PDFs do not provide a general current-code retrieval method."
+          ],
+          "historical_test": "The TBI PDF labels its 10-7-504 text Effective April 29, 2013 and West's Tennessee Code. The official 2025 Public Chapter 365 was also retrieved and amends 10-7-504; neither source is a complete current consolidated replacement. Retain the older publisher label and the act label separately.",
+          "next_materially_different_approach": "Look for a publisher-issued full-section export or unannotated code dataset. The now-tested Comptroller endpoint can support exception research, but further calls to it cannot establish complete code retrieval."
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Comptroller exposes a working JSON exception database, but it supplies records about selected exceptions rather than complete code sections. The available TBI code PDF is explicitly dated 2013. No general native route was established by this check.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "TX",
+        "name": "Texas"
+      },
+      "official_domains": [
+        "tcss.legis.texas.gov",
+        "statutes.capitol.texas.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://tcss.legis.texas.gov",
+        "strategy": "official_entry",
+        "instructions": "Identify the requested code abbreviation and chapter from the publisher navigation, then use the static chapter HTML pattern in retrieval.url_pattern. Follow known_procedure_notes to distinguish that body-bearing file from the application shell."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/resources/{code}/htm/{code}.{ch}.htm",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": "322.001",
+          "snippet": "electronic signature",
+          "values": {
+            "code": "BC",
+            "ch": "322"
+          }
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Use the static chapter HTML at https://tcss.legis.texas.gov/resources/{code}/htm/{code}.{ch}.htm. The statutes.capitol.texas.gov/Docs/... route returned an application shell in earlier checks. Verify that the response contains the requested chapter and full section text; follow publisher navigation if its routes change.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "UT",
+        "name": "Utah"
+      },
+      "official_domains": [
+        "le.utah.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://le.utah.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested section page through the publisher code navigation, then follow known_procedure_notes to discover and fetch the versionDefault content URL. Do not invent the datestamp in retrieval.url_pattern; resolve each section separately when starting from a part table of contents."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/xcode/Title{t}/Chapter{ch}/C{sec}_<datestamp>.html",
+        "pattern_level": "section",
+        "procedure_id": "utah_versioned_section",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Fetch the section page and read the inline versionDefault value identifying the versioned content URL. Resolve that URL against the publisher page and fetch it to obtain section text. For a part page, first read the table of contents, then resolve and fetch each requested section separately. Preserve section boundaries and publisher version labels. Automating these steps requires a downloader and parser; none is bundled. Earlier route check: 2026-08-20 on sections 41-6a-2001 through 41-6a-2006.",
+      "last_verified": "re-test 2026-08-20"
+    },
+    {
+      "state": {
+        "code": "VT",
+        "name": "Vermont"
+      },
+      "official_domains": [
+        "legislature.vermont.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://legislature.vermont.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher statutes navigation to identify the title, chapter and section link. Preserve the publisher padding as {tt}, {ccc}, and {sssss} in retrieval.url_pattern and retain the TLS guidance in known_procedure_notes."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutes/section/{tt}/{ccc}/{sssss}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier HTTP retrieval succeeded. A 2026-07-29 Python urllib check reported a complete TLS chain; an older certificate workaround was no longer needed. Keep TLS verification enabled and evaluate any new certificate failure in the current environment.",
+      "last_verified": "re-test 2026-07-02"
+    },
+    {
+      "state": {
+        "code": "VA",
+        "name": "Virginia"
+      },
+      "official_domains": [
+        "law.lis.virginia.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://law.lis.virginia.gov",
+        "strategy": "official_entry",
+        "instructions": "Find the requested Code of Virginia section through the publisher title and chapter navigation. Use its title, chapter and section identifiers in retrieval.url_pattern."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/vacode/title{t}/chapter{ch}/section{sec}/",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "WA",
+        "name": "Washington"
+      },
+      "official_domains": [
+        "app.leg.wa.gov",
+        "lawfilesext.leg.wa.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://app.leg.wa.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher RCW navigation to identify the requested section citation, then supply it as {sec} in retrieval.url_pattern. Retain any publisher version and effective-date notes in the returned section."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/RCW/default.aspx?cite={sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "WV",
+        "name": "West Virginia"
+      },
+      "official_domains": [
+        "code.wvlegislature.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://code.wvlegislature.gov",
+        "strategy": "official_entry",
+        "instructions": "Select the requested chapter in the official code navigation and use its identifier in retrieval.url_pattern. Follow the chapter content or its section links to the complete requested provision."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/{ch}/",
+        "pattern_level": "chapter",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "WI",
+        "name": "Wisconsin"
+      },
+      "official_domains": [
+        "docs.legis.wisconsin.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://docs.legis.wisconsin.gov",
+        "strategy": "official_entry",
+        "instructions": "Use the publisher statutes table of contents to identify the chapter, Roman-numeral subchapter and section link. Preserve the publisher path components in retrieval.url_pattern rather than inferring a subchapter from the section number alone."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "/statutes/statutes/{ch}/{subchRoman}/{sec}",
+        "pattern_level": "section",
+        "procedure_id": "plain_get",
+        "legacy_access": "Earlier observations report access without browser control.",
+        "probe": {
+          "cite": null,
+          "snippet": null,
+          "values": {}
+        }
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "Earlier observations report access without browser control.",
+      "last_verified": "triage 2026-06-29"
+    },
+    {
+      "state": {
+        "code": "WY",
+        "name": "Wyoming"
+      },
+      "official_domains": [
+        "www.wyoleg.gov",
+        "wyoleg.gov"
+      ],
+      "discovery": {
+        "entry_url": "https://www.wyoleg.gov/StateStatutes/StatutesConstitution",
+        "strategy": "official_entry",
+        "instructions": "Start at the Legislature statutes entry and follow retrieval.procedure_path to discover the desired NXT year collection and article or chapter path. Select the collection explicitly and retain the procedure's section-boundary and historical-ID instructions."
+      },
+      "retrieval": {
+        "mode": "direct_http",
+        "url_pattern": "https://wyoleg.gov/NXT/gateway.dll/{path}",
+        "pattern_level": "article_or_chapter",
+        "procedure_id": "wyoming_nxt",
+        "legacy_access": "direct public HTTP to publisher text",
+        "probe": {
+          "cite": "W.S. 16-4-203",
+          "snippet": "Right of inspection; grounds for denial",
+          "values": {
+            "path": "2026%20Wyoming%20Statutes/2026%20Titles/862/869/871"
+          }
+        },
+        "verification": {
+          "observed_date_utc": "2026-09-06",
+          "status": "confirmed_native",
+          "tested_examples": [
+            {
+              "cite": "16-4-201",
+              "regime": "Public records"
+            },
+            {
+              "cite": "16-4-203",
+              "regime": "Public records; long/nested"
+            },
+            {
+              "cite": "40-21-103",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "40-21-112",
+              "regime": "Electronic transactions"
+            },
+            {
+              "cite": "40-31-106",
+              "regime": "Stable tokens; nested/version-sensitive"
+            }
+          ],
+          "coverage_limits": [
+            "Five selected current sections across three regimes matched PDFs; historical comparison covers public records and stable tokens in 2024/2026.",
+            "Discover IDs from the chosen collection. The generic Statutes root is labeled 2021 and must not be treated as current.",
+            "NXT bodies may cover an article or entire chapter; select exact section headings and preserve all nested subsections.",
+            "Edition labels identify collections, not section-specific effective-date determinations. Re-check the root on later runs."
+          ],
+          "historical_test": "NXT root labels distinguish 2026, 2025, 2024, 2023, 2022 and older collections. Public-records article text in 2024 versus 2026 differed only cosmetically, so a second historical control used the Stable Token Act. The 2026 40-31-103(a) adds interstate agreements; 40-31-106 changes permitted investments, the transfer threshold from 102% to 100%, and account/distribution provisions. This establishes the tested 2024/2026 consolidated collections, not arbitrary dates.",
+          "next_materially_different_approach": "Use XML-discovered current and year-specific NXT paths; confirm each newly requested historical collection independently.",
+          "publisher_version_label": "2026 Wyoming Statutes; historical collection 2024 Wyoming Statutes"
+        },
+        "procedure_path": "procedures/wyoming-nxt.md"
+      },
+      "normalization": {
+        "encoding": null,
+        "tls": null
+      },
+      "known_procedure_notes": "2026-09-06 UTC: The Legislature's application links public NXT collections. XML navigation discovers direct HTML article/chapter documents, including separately labeled historical code collections. Select the desired labeled collection; the earlier check covered the 2026 and 2024 collections.",
+      "last_verified": "2026-09-06"
+    }
+  ]
+}

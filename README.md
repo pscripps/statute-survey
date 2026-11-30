@@ -1,71 +1,61 @@
 # statute-survey
 
-A portable Claude skill for **multi-jurisdiction statutory surveys** — mapping one statute type
-(public records, biometric privacy, wiretapping, etc.) across all 50 states + DC.
+A statutory research pipeline that maps one legal topic across U.S. states and verifies every finding against captured official state legislature text.
 
-It's built around the part of 50-state research that's actually hard. A general deep-research pass,
-seeded with an NCSL/IPP/RCFP-style survey, already gets the *citations* right. The pain is the **last
-mile**: getting the real statutory text and confirming it *substantively supports* what you're citing
-it for — because state legislature sites (and the free aggregators) block headless access in wildly
-inconsistent ways. As one verification specialist put it: *"the intellectual checking is not the
-difficult part — it's the plumbing to get the source."* This skill is the plumbing, plus a verifier.
+State legislature websites break standard web scrapers and research agents in inconsistent ways: HTTP 200 JavaScript shells, Lexis CAPTCHA gates, incomplete TLS chains, undeclared `windows-1252` encoding, whole-title PDFs, and adjacent off-topic statutes. In `statute-survey`, Python owns all network fetches, on-disk snapshots, SQLite state, hard caps, and deterministic validation. An isolated LLM (`codex` CLI) handles citation discovery, schema-locked extraction, and blind verification against the captured text.
 
-## What it does
-1. **Intake** (asks upfront): topic; whether the topic is universal (every state has one, e.g. public
-   records) or patchwork (some have none, e.g. biometrics); your starting surveys; jurisdiction scope;
-   output format.
-2. **Retrieves official-source-first**, using a verified per-state source digest with citation→URL
-   **fast-path patterns** where they exist, falling back to search → browser → trustworthy backup.
-3. **Checks substantive support** per jurisdiction against the retrieved primary text — not just
-   "does the section exist / does the string match."
-4. **Outputs** a terse, action-first brief: surveys-relied-on + an unreachable-jurisdiction triage
-   block on top, then a confidence-scored table with the exact consulted deep link per row.
+## How it works
 
-## Install
-Drop the `statute-survey/` folder into your Claude skills directory (e.g. `~/.claude/skills/`).
-It's plain Markdown — on any AI platform without a skills loader, just open `SKILL.md` and follow it.
-No API keys, no services to connect. The Claude-in-Chrome MCP is used *when present* for the
-JS-rendered / blocked sites, but is not required.
+1. **Intake gate:** Rejects vague, single-state, or broad common-law prompts before any network or model call. Locks a structured brief with `conduct_scope`, `exclusions`, `universality`, and required columns.
+2. **Official-text capture:** Fetches official legislature URLs (guided by [sources.json](sources.json)) via HTTP, `pdftotext` extraction, or local Chrome Playwright fallback. Saves cleaned text and SHA-256 metadata to disk, and rejects JS shells, soft-404s, CAPTCHAs, and session-law bills before any model sees them.
+3. **Schema-locked distillation:** Extracts structured column values, findings, and verbatim quotes strictly from the saved operative bundle (up to 5 official sections per state).
+4. **Deterministic checks and blind judge:** Verifies that every cited URL was fetched, every quote appears verbatim in the snapshot, and the statute fits the locked conduct scope before marking a state `found`.
 
-## Files
-- `SKILL.md` — the workflow (intake → retrieve → verify → output).
-- `reference/state-code-sources.md` — **the backbone**: official code host + fast-path pattern +
-  empirically-graded access note per state (see methodology below).
-- `reference/confidence-rubric.md` — High/Medium/Low, grounded in the citation-hallucination taxonomy;
-  substantive support is the top bar.
-- `reference/claude-in-chrome.md` — how to use Claude-in-Chrome for the blocked / JS / Lexis states.
-- `reference/chrome-extraction.md` — optional batch-extraction macro for a folder of pre-saved statutes.
-- `examples/` — a worked run + the bundled public-records seed survey (50 states, with deep links).
+## Sample output
 
-## How the source digest was built (methodology)
-- **Hosts + patterns** were derived from the live official deep links published in NCSL's *Public
-  Records Law and State Legislatures* survey — so they're real, not guessed.
-- **Access notes** come from a headless triage (2026-06-29): one known section per state was fetched
-  with a browser user-agent and classified by what actually came back.
-- **Fast-path patterns** for 9 states were verified end-to-end (built from a fresh cite → fetched →
-  section text present): WA, MN, NE, AL, OH, MD, VA, ME, NC.
+See [examples/wiretapping-sample.json](examples/wiretapping-sample.json) for a 5-state wiretapping run (`AL`, `GA`, `NY`, `TX`, `WA`). It shows all three outcomes from the verification pipeline:
 
-### 50-state + DC status (as of 2026-06-29)
-- **headless-OK (~31):** plain fetch returns the text — no browser needed.
-- **PDF (4):** IA, KY, ND, **WY** (WY = free official title-level PDFs on `wyoleg.gov`).
-- **Chrome-required (10):** HI, ID, MI (blocked/timeout); IN, NJ, NM, SD, DC, PA-statutes, TX (JS apps).
-- **No free *headless* path (4):** AR, GA, MS, TN — official routes to Lexis; reachable via Chrome
-  (Lexis seat, or Justia/FindLaw rendered), then verify. **Not a copyright problem** — the text is
-  public domain (*Georgia v. Public.Resource.Org*, 2020); it's platform/access lock-in.
-- **search/stale (1):** IL (site mid-migration).
-- **Free backups:** Public.Law (`{state}.public.law`, headless-OK) covers only CO, FL, NV, OR, TX —
-  notably resolves **TX** and **CO**. Justia/FindLaw block headless (403). Public.Resource.Org
-  (`law.resource.org`) is an archival mirror (may be dated). Chrome how-to in
-  `reference/claude-in-chrome.md`.
+- **3 `found` states (`AL`, `NY`, `WA`):** Verified official citations, `operative_section_urls`, structured column values, and verbatim statutory quotes.
+- **1 `blocked_needs_browser` (`GA`):** Official Lexis publisher gated by CAPTCHA, recorded cleanly instead of falling back to stale aggregators or search snippets.
+- **1 `failed_judge` (`TX`):** Rejected by the blind judge rather than silently accepted.
 
-## Important caveats
-- **Access notes are snapshots, not verdicts.** Sites get rebuilt — today's triage already found 4
-  states (MT, NV, UT, WV) that quietly got *easier* and TX that got *harder*. Re-test a difficult row
-  before trusting it if it's older than ~6–12 months.
-- **Derivability ≠ confidence.** A missing URL pattern means "you must search to find the link," a
-  *speed* cost — not that the state is hard to verify or low-trust.
-- **No legal interpretation.** This retrieves, verifies substantive support, and tabulates. It does
-  not opine on meaning or enforceability.
+## Setup and usage
+
+Requires Python 3.12+, Poppler (`pdftotext`), Google Chrome (for Playwright fallback on JS-rendered state codes), and the Codex CLI.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Run a survey with the built-in wiretapping preset (capped at 10 states per run by default):
+
+```bash
+python -m statute_ops.runner \
+  --topic-preset wiretapping \
+  --states WA,TX,NY,AL,GA \
+  --db data/proof-wiretapping.db \
+  --snapshots-dir data/snapshots/wiretapping \
+  --output-json examples/wiretapping-sample.json
+```
+
+Run the offline test suite:
+
+```bash
+pytest
+```
+
+## Repository layout
+
+- `statute_ops/`: Core Python package (`intake.py`, `sources.py`, `snapshot.py`, `codex_client.py`, `validate.py`, `db.py`, `report.py`, `runner.py`).
+- `sources.json`: 50-state + DC official legislature host registry, fetch tiers, and encoding/access notes.
+- `SKILL.md`: AI agent skill entrypoint for running `statute_ops`.
+- `SPEC.md`: Behavioral contract and pipeline requirements.
+- `FAILURES.md`: Regression ledger of legislature-site barriers and extraction failure modes.
+- `examples/`: Exported sample output (`wiretapping-sample.json`) and reference seed surveys.
+- `tests/`: Offline unit and regression tests with frozen HTML/text fixtures.
 
 ## License
-MIT — see `LICENSE`. Built on open legal data; share freely.
+
+MIT. See [LICENSE](LICENSE).
