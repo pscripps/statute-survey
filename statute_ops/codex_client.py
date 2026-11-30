@@ -186,7 +186,7 @@ class CodexClient:
             env = os.environ.copy()
             home = Path(tmp) / "codex_home"
             home.mkdir(mode=0o700)
-            (home / "auth.json").symlink_to("/Users/pscripps/.codex/auth.json")
+            (home / "auth.json").symlink_to(Path.home() / ".codex" / "auth.json")
             env["CODEX_HOME"] = str(home)
             env.pop("OPENAI_API_KEY", None)
             proc = subprocess.run(

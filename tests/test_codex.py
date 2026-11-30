@@ -73,7 +73,7 @@ class CodexCalls(unittest.TestCase):
             self.assertEqual(list(home.iterdir()), [home / "auth.json"])
             self.assertEqual(
                 (home / "auth.json").readlink(),
-                Path("/Users/pscripps/.codex/auth.json"),
+                Path.home() / ".codex" / "auth.json",
             )
             disabled = {cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--disable"}
             self.assertTrue(
