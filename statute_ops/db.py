@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import threading
 from pathlib import Path
 
 from .constants import STATUS_ENUM
@@ -32,7 +33,8 @@ def snapshots_intact(conn, state, run, result):
 
 class SurveyDB:
     def __init__(self, path):
-        self.conn = sqlite3.connect(path)
+        self.lock = threading.Lock()
+        self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript("""
@@ -50,7 +52,7 @@ class SurveyDB:
 
     def start(self, brief, states):
         self.brief = brief
-        with self.conn:
+        with self.lock, self.conn:
             self.run = self.conn.execute(
                 "INSERT INTO runs(brief,states) VALUES (?,?)",
                 (brief, json.dumps(states)),
@@ -75,7 +77,7 @@ class SurveyDB:
             return True
         # The runner also exports on interruption. Retire the invalid checkpoint
         # before fetching its replacement, while preserving its audit trail.
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.execute(
                 "DELETE FROM state_results WHERE brief=? AND state=?",
                 (self.brief, state),
@@ -83,7 +85,7 @@ class SurveyDB:
         return False
 
     def capture(self, snapshot, path):
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.execute(
                 "INSERT INTO snapshots VALUES (?,?,?,?,?)",
                 (
@@ -106,7 +108,7 @@ class SurveyDB:
         }
 
     def attempt(self, state, stage, detail=None):
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.execute(
                 "INSERT INTO attempts(run,state,stage,detail) VALUES (?,?,?,?)",
                 (self.run, state, stage, json.dumps(detail)),
@@ -115,7 +117,7 @@ class SurveyDB:
     def finish(self, state, status, data):
         if status not in STATUS_ENUM:
             raise ValueError(status)
-        with self.conn:
+        with self.lock, self.conn:
             self.conn.execute(
                 "INSERT OR REPLACE INTO state_results VALUES (?,?,?,?,?)",
                 (self.brief, state, self.run, status, json.dumps(data)),

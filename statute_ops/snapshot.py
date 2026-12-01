@@ -2,11 +2,15 @@ import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -18,13 +22,16 @@ from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
 from . import constants as C
+from .deadline import bounded_timeout
 from .sources import is_lexis_gated, is_official_url, load_routes
+
+DASHES = str.maketrans({code: "-" for code in range(0x2010, 0x2015)})
 
 
 def section_patterns(tokens):
     for token in tokens:
         # A citation can include a numeric title before the section number.
-        citation = token.rsplit("§", 1)[-1]
+        citation = token.translate(DASHES).rsplit("§", 1)[-1]
         match = re.search(r"\d+[A-Za-z]*(?:[.:-][\dA-Za-z]+)*", citation)
         if match:
             yield (
@@ -32,11 +39,13 @@ def section_patterns(tokens):
             )
 
 
-def validate_snapshot_text(http_status, text, url, expected_cite_tokens=None):
+def validate_snapshot_text(
+    http_status, text, url, expected_cite_tokens=None, *, human=False
+):
     if http_status == 0 or 500 <= http_status < 600:
         return False, "unreachable"
     lower = " ".join(text.lower().split())
-    if urlsplit(url).hostname == "advance.lexis.com" or re.search(
+    if (not human and urlsplit(url).hostname == "advance.lexis.com") or re.search(
         r"captcha|verify you are human|pawfirstdocaccess", lower
     ):
         return False, "lexis-captcha"
@@ -93,7 +102,7 @@ def validate_snapshot_text(http_status, text, url, expected_cite_tokens=None):
     if len(text.strip()) < C.MIN_STATUTE_TEXT_CHARS:
         return False, "short section"
     if expected_cite_tokens and not any(
-        re.search(pattern, lower, re.IGNORECASE)
+        re.search(pattern, lower.translate(DASHES), re.IGNORECASE)
         for pattern in section_patterns(expected_cite_tokens)
     ):
         return False, "missing expected section"
@@ -115,12 +124,15 @@ def section_window(text, tokens):
         return text
     # Prefer a numbered heading over an incidental cross-reference near the end
     # of a title. The last heading usually follows the table of contents.
+    normalized = text.translate(DASHES)
     centers = set()
     for pattern in section_patterns(tokens):
-        headings = re.finditer(r"(?im)^\s*(?:(?:section|sec\.|§)\s*)?" + pattern, text)
+        headings = re.finditer(
+            r"(?im)^\s*(?:(?:section|sec\.|§)\s*)?" + pattern, normalized
+        )
         match = next(reversed(list(headings)), None)
         if match is None:
-            match = re.search(pattern, text, re.IGNORECASE)
+            match = re.search(pattern, normalized, re.IGNORECASE)
         if match:
             centers.add(match.start())
     centers = sorted(centers)
@@ -146,7 +158,7 @@ def pdf_text(body):
                 [shutil.which("pdftotext") or "pdftotext", "-layout", str(path), "-"],
                 capture_output=True,
                 check=True,
-                timeout=C.HTTP_TIMEOUT_SECONDS,
+                timeout=bounded_timeout(C.HTTP_TIMEOUT_SECONDS),
             )
             return proc.stdout.decode("utf-8", "replace").strip()
         finally:
@@ -157,14 +169,45 @@ class RestrictedRedirect(ValueError):
     """The publisher redirected outside the state registry."""
 
 
+class HumanSkipped(Exception):
+    """The operator declined this capture."""
+
+
 class SnapshotFetcher:
-    def __init__(self, snapshots_dir, on_capture=None):
+    def __init__(
+        self,
+        snapshots_dir,
+        on_capture=None,
+        *,
+        visible_browser=False,
+        interactive_captcha=False,
+    ):
         self.root = Path(snapshots_dir)
         self.on_capture = on_capture
+        self.visible_browser = visible_browser
+        self.interactive_captcha = interactive_captcha
         self.last = {}
+        self.host_locks = {}
+        self.registry_lock = threading.Lock()
+
+    def _host_lock(self, url):
+        host = urlsplit(url).hostname.rstrip(".")
+        with self.registry_lock:
+            return self.host_locks.setdefault(host, threading.Lock())
+
+    @contextmanager
+    def _request_slot(self, url):
+        lock = self._host_lock(url)
+        if not lock.acquire(timeout=bounded_timeout(threading.TIMEOUT_MAX)):
+            raise TimeoutError("State deadline exceeded waiting for publisher")
+        try:
+            self._pace(url)
+            yield
+        finally:
+            lock.release()
 
     def _pace(self, url):
-        host = urlsplit(url).hostname
+        host = urlsplit(url).hostname.rstrip(".")
         delay = self.last.get(host, 0) + C.HOST_POLITENESS_SECONDS - time.monotonic()
         if delay > 0:
             time.sleep(delay)
@@ -175,71 +218,148 @@ class SnapshotFetcher:
             ctx = ssl.create_default_context(cafile=certifi.where())
         except (OSError, ssl.SSLError):
             ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
-        with httpx.Client(verify=ctx, timeout=C.HTTP_TIMEOUT_SECONDS) as client:
+        with httpx.Client(
+            verify=ctx, timeout=bounded_timeout(C.HTTP_TIMEOUT_SECONDS)
+        ) as client:
             for _ in range(6):
                 if not is_official_url(route.state, url):
                     raise RestrictedRedirect("Unofficial redirect")
                 if is_lexis_gated(route, url):
                     return httpx.Response(0, request=httpx.Request("GET", url))
-                self._pace(url)
-                res = client.get(url)
+                with self._request_slot(url):
+                    res = client.get(url)
                 if not res.is_redirect:
                     return res
                 url = urljoin(url, res.headers["location"])
         raise RestrictedRedirect("Excess redirects")
 
-    def _browser(self, route, url, tokens):
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(
-                channel="chrome",
-                headless=True,
-                args=["--disable-blink-features=AutomationControlled"],
-            )
-            page = browser.new_page(service_workers="block")
-            page.set_default_timeout(C.PLAYWRIGHT_TIMEOUT_MS)
+    def _browser(self, route, url, tokens, human=False):
+        active = {}
+        try:
+            with sync_playwright() as pw:
+                return self._render(pw, route, url, tokens, human, active)
+        finally:
+            for lock in active.values():
+                lock.release()
 
-            def intercept(request):
-                dest = request.request.url
-                if request.request.is_navigation_request():
-                    if not is_official_url(route.state, dest) or is_lexis_gated(
-                        route, dest
-                    ):
-                        return request.abort()
-                    self._pace(dest)
-                request.continue_()
+    def _render(self, pw, route, url, tokens, human, active):
+        browser = pw.chromium.launch(
+            channel="chrome",
+            headless=not (self.visible_browser or human),
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        page = browser.new_page(service_workers="block")
+        page.set_default_timeout(1000 * bounded_timeout(C.PLAYWRIGHT_TIMEOUT_MS / 1000))
 
-            page.route("**/*", intercept)
+        gated_navigation = False
+
+        def intercept(request):
+            nonlocal gated_navigation
+            dest = request.request.url
+            official = is_official_url(route.state, dest)
+            if request.request.is_navigation_request() and (
+                (
+                    not official
+                    and (not human or request.request.frame == page.main_frame)
+                )
+                or (not human and is_lexis_gated(route, dest))
+            ):
+                gated_navigation |= is_lexis_gated(route, dest)
+                return request.abort()
+            if official:
+                lock = self._host_lock(dest)
+                # Pump Chrome events while waiting so completed requests can release their slot.
+                while not lock.acquire(blocking=False):
+                    page.wait_for_timeout(1000 * bounded_timeout(0.025))
+                active[request.request] = lock
+                self._pace(dest)
+            request.continue_()
+
+        def release(request):
+            lock = active.pop(request, None)
+            if lock is not None:
+                lock.release()
+
+        page.on("requestfinished", release)
+        page.on("requestfailed", release)
+        page.route("**/*", intercept)
+        status = 0
+
+        def document_response(response):
+            nonlocal status
+            if (
+                response.request.is_navigation_request()
+                and response.frame == page.main_frame
+            ):
+                status = response.status
+
+        page.on("response", document_response)
+        try:
             res = page.goto(url, wait_until="domcontentloaded")
-            status = res.status if res else 0
-            deadline = time.monotonic() + min(12, C.PLAYWRIGHT_TIMEOUT_MS / 1000)
-            while True:
-                text, markup = page.evaluate("""() => [
-                    document.body?.innerText || "",
-                    document.body?.querySelector("del,s,strike,ins") ? document.body.outerHTML : ""
-                ]""")
-                ok, reason = validate_snapshot_text(status, text, page.url, tokens)
-                if reason in {"lexis-captcha", "bot-block"}:
-                    return page.url, status, page.title(), text, reason
-                if markup and amendment_markup(BeautifulSoup(markup, "html.parser")):
-                    return (
-                        page.url,
-                        status,
-                        page.title(),
-                        text,
-                        "non_codified_bill_markup",
-                    )
-                remaining = deadline - time.monotonic()
-                if ok or remaining <= 0:
-                    return page.url, status, page.title(), text
-                page.wait_for_timeout(min(500, remaining * 1000))
+        except BrowserError:
+            if gated_navigation:
+                return url, 0, "", "", "lexis-captcha"
+            raise
+        status = res.status if res else 0
+        if human:
+            print(
+                f"{route.state}: Complete any CAPTCHA or navigate to the target statutory section in this Chrome tab. Press Enter to capture or type skip.",
+                file=sys.stderr,
+                flush=True,
+            )
+            while not select.select([sys.stdin], [], [], 0)[0]:
+                page.wait_for_timeout(100)
+            try:
+                answer = input().strip().lower()
+            except EOFError:
+                answer = "skip"
+            if answer:
+                raise HumanSkipped()
+        deadline = time.monotonic() + min(12, C.PLAYWRIGHT_TIMEOUT_MS / 1000)
+        while True:
+            if gated_navigation and not human:
+                return url, 0, "", "", "lexis-captcha"
+            text, markup = page.evaluate("""() => [
+                document.body?.innerText || "",
+                document.body?.querySelector("del,s,strike,ins") ? document.body.outerHTML : ""
+            ]""")
+            ok, reason = validate_snapshot_text(
+                status, text, page.url, tokens, human=human
+            )
+            if reason in {"lexis-captcha", "bot-block"}:
+                return page.url, status, page.title(), text, reason
+            if markup and amendment_markup(BeautifulSoup(markup, "html.parser")):
+                return (
+                    page.url,
+                    status,
+                    page.title(),
+                    text,
+                    "non_codified_bill_markup",
+                )
+            remaining = deadline - time.monotonic()
+            if ok or remaining <= 0:
+                return page.url, status, page.title(), text
+            page.wait_for_timeout(min(500, remaining * 1000))
 
     def _save(
-        self, state, url, final, status, tier, mime, title, text, tokens, reason=None
+        self,
+        state,
+        url,
+        final,
+        status,
+        tier,
+        mime,
+        title,
+        text,
+        tokens,
+        reason=None,
+        *,
+        human=False,
     ):
         if not is_official_url(state, final):
             raise RestrictedRedirect("Unofficial capture destination")
         text = section_window(text, tokens)
-        ok, why = validate_snapshot_text(status, text, final, tokens)
+        ok, why = validate_snapshot_text(status, text, final, tokens, human=human)
         if why not in {"unreachable", "bot-block", "lexis-captcha"} or (
             status == 0 and reason == "lexis-captcha"
         ):
@@ -271,12 +391,32 @@ class SnapshotFetcher:
             self.on_capture(record, path)
         return json.loads(path.read_text())
 
+    def _human_capture(self, route, url, tokens):
+        final, status, title, text, *reasons = self._browser(
+            route, url, tokens, human=True
+        )
+        return self._save(
+            route.state,
+            url,
+            final,
+            status,
+            "live_browser",
+            "text/html",
+            title,
+            text,
+            tokens,
+            *reasons,
+            human=True,
+        )
+
     def fetch(self, state, url, expected_cite_tokens=None):
         tokens = expected_cite_tokens or []
         route = load_routes()[state]
         if not is_official_url(state, url):
             raise ValueError("Unofficial URL")
         if is_lexis_gated(route, url):
+            if self.interactive_captcha:
+                return self._human_capture(route, url, tokens)
             return self._save(
                 state, url, url, 0, "direct_http", "", "", "", tokens, "lexis-captcha"
             )
@@ -328,18 +468,24 @@ class SnapshotFetcher:
                 reason,
             )
         barrier = record["fetch_barrier"]
+        if self.interactive_captcha and barrier in {"lexis-captcha", "bot-block"}:
+            return self._human_capture(route, url, tokens)
         if (
             barrier in {"js-required", "unreachable", "bot-block"}
             or record["usability_reason"]
             in {"missing expected section", "navigation-only"}
             and record["fetch_tier"] == "direct_http"
         ) and record["http_status"] in (0, 403, 200, 502, 503, 504):
-            if barrier == "bot-block" and (
-                record["http_status"] != 403
-                or re.search(
-                    r"cloudflare|access denied|log in|sign in",
-                    record["cleaned_text"],
-                    re.IGNORECASE,
+            if (
+                not self.visible_browser
+                and barrier == "bot-block"
+                and (
+                    record["http_status"] != 403
+                    or re.search(
+                        r"cloudflare|access denied|log in|sign in",
+                        record["cleaned_text"],
+                        re.IGNORECASE,
+                    )
                 )
             ):
                 return record
@@ -365,4 +511,9 @@ class SnapshotFetcher:
                 tokens,
                 *reasons,
             )
+        if self.interactive_captcha and record["fetch_barrier"] in {
+            "lexis-captcha",
+            "bot-block",
+        }:
+            return self._human_capture(route, url, tokens)
         return record

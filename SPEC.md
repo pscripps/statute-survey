@@ -19,7 +19,7 @@ The pipeline rejects vague, broad common-law, or single-state prompts before any
 3. `"does Washington have a privacy law?"` -> rejected as a single-state query.
 
 ### Hard caps and single-state execution
-Python enforces an in-code 50-state cap, per-state timeouts, and a cross-process lock so strictly 1 state runs at a time with SQLite checkpointing.
+Python enforces a 50-state cap and per-state timeouts. One runner owns the process lock. Within that runner, `--concurrency` accepts 1 through 5 states (default 1). Requests to each host are serialized and spaced, and each state checkpoints to SQLite.
 1. A run requesting 51 states -> refused before any network call or database write.
 2. Two runner processes targeting the same database directory -> second process exits immediately with a concurrency lock error.
 
@@ -28,6 +28,8 @@ Python fetches official state legislature URLs via HTTP, PDF extraction (deletin
 1. Official URL returns a JS SPA shell or HTTP 403 -> Python escalates inline to installed Chrome Playwright and saves the rendered official snapshot.
 2. Official PDF returns a short complete statute (248 chars, NY Penal Law § 250.05) -> accepted as usable codified text; raw temp PDF is deleted.
 3. Official page returns bill markup (`Be it enacted by the Legislature`) or Lexis CAPTCHA -> rejected as `unusable_source` or `blocked_needs_browser` before distillation.
+
+For Pass 2, use `--rerun` to revisit checkpointed states. `--visible-browser` opens visible Chrome for unattended fallback and stops at a CAPTCHA. `--interactive-captcha` forces concurrency to 1. Complete the challenge or navigate to the target section in the open tab and press Enter, or type `skip` to keep the state blocked. Human captures go through the same official-URL, text, distillation, and blind-judge checks.
 
 ### Schema-locked distillation and blind judge
 Schema-locked Codex CLI calls distill uniform structured rows strictly from saved official snapshots, and an isolated blind judge verifies every citation, verbatim quote, conduct-scope fit, and column claim before marking a state `found`.

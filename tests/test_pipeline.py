@@ -4,8 +4,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -99,18 +100,118 @@ class Pipeline(unittest.TestCase):
                 ),
             )
         )
-        self.browser = self.enterContext(
-            patch(
-                "statute_ops.snapshot.SnapshotFetcher._browser",
-                side_effect=AssertionError("Unexpected browser"),
-            )
+        self.browser_patch = patch.object(
+            runner.SnapshotFetcher,
+            "_browser",
+            side_effect=AssertionError("Unexpected browser"),
         )
+        self.browser = self.browser_patch.start()
+        self.addCleanup(self.browser_patch.stop)
         self.enterContext(redirect_stdout(StringIO()))
 
     def execute(self, states=("WA",), **kwargs):
         return runner.run_pipeline(
             self.brief, states, self.db, self.root / "snapshots", self.output, **kwargs
         )
+
+    def test_concurrency_limit(self):
+        with self.assertRaisesRegex(ValueError, "concurrency"):
+            self.execute(concurrency=6, interactive_captcha=True)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            runner.main(
+                [
+                    "--concurrency",
+                    "6",
+                    "--topic-preset",
+                    "wiretapping",
+                    "--states",
+                    "WA",
+                    "--db",
+                    str(self.db),
+                    "--snapshots-dir",
+                    str(self.root),
+                    "--output-json",
+                    str(self.output),
+                ]
+            )
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.db.exists())
+
+    def test_three_concurrent_checkpoints(self):
+        states = ["WA", "NY", "TX"]
+        rendezvous = threading.Barrier(3, timeout=5)
+        discovery = self.client.discover_state.return_value
+
+        def discover(state, brief, route, feedback):
+            rendezvous.wait()
+            return dict(
+                discovery,
+                official_urls=[route.entry_url],
+                start_of_act_url=route.entry_url,
+            )
+
+        def distill(state, brief, snapshots, feedback):
+            url = snapshots[0]["final_url"]
+            row = copy.deepcopy(self.row)
+            row.update(start_of_act_url=url, operative_section_urls=[url])
+            for column in row["columns"]:
+                column["source_url"] = url
+            return row
+
+        self.client.discover_state.side_effect = discover
+        self.http.side_effect = lambda route, url: response(
+            url, 200, BODY + DAMAGES, "text/html"
+        )
+        self.client.distill_state.side_effect = distill
+        self.assertEqual(self.execute(states, concurrency=3)["counts"], {"found": 3})
+        self.assertEqual(self.execute(states, concurrency=3)["counts"], {"found": 3})
+        self.assertEqual(self.client.discover_state.call_count, 3)
+        with closing(sqlite3.connect(self.db)) as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            self.assertEqual(
+                conn.execute("select count(distinct state) from snapshots").fetchone(),
+                (3,),
+            )
+
+    def test_human_capture_and_skip(self):
+        self.browser_patch.stop()
+        entry = load_routes()["GA"].entry_url
+        final = entry + "/document/section"
+        self.client.discover_state.return_value.update(
+            official_urls=[], start_of_act_url=entry
+        )
+        self.row["operative_section_urls"] = [final]
+        for column in self.row["columns"]:
+            column["source_url"] = final
+        with (
+            patch("statute_ops.snapshot.sync_playwright") as playwright,
+            patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
+            patch("builtins.input", side_effect=["", "skip"]),
+            patch.object(runner, "ThreadPoolExecutor") as pool,
+            redirect_stderr(StringIO()),
+        ):
+            launch = playwright.return_value.__enter__.return_value.chromium.launch
+            page = launch.return_value.new_page.return_value
+            page.goto.return_value.status = 200
+            page.title.return_value = "Fixture"
+            page.url = final
+            page.evaluate.return_value = (BODY + DAMAGES, "")
+            for status in ["found", "blocked_needs_browser"]:
+                self.assertEqual(
+                    self.execute(
+                        ["GA"], concurrency=3, interactive_captcha=True, rerun=True
+                    )["counts"],
+                    {status: 1},
+                )
+            self.assertFalse(launch.call_args.kwargs["headless"])
+            pool.assert_not_called()
+        snapshot = json.loads(next(self.root.glob("snapshots/GA/*.json")).read_text())
+        self.assertEqual(
+            (snapshot["final_url"], snapshot["cleaned_text"]), (final, BODY + DAMAGES)
+        )
+        self.client.distill_state.assert_called_once()
+        self.client.judge_state.assert_called_once()
+        self.http.assert_not_called()
 
     def test_vague(self):
         """spec: Intake gate #1"""

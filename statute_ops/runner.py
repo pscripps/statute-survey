@@ -6,15 +6,17 @@ import signal
 import sqlite3
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
 from . import constants as C
 from .codex_client import CodexClient, SearchlessDiscoveryError
 from .db import SurveyDB
+from .deadline import bounded_timeout, worker_deadline
 from .intake import ResearchBrief, build_locked_brief
 from .report import export_json, export_markdown, format_report, summarize_db
-from .snapshot import RestrictedRedirect, SnapshotFetcher
+from .snapshot import HumanSkipped, RestrictedRedirect, SnapshotFetcher
 from .sources import is_lexis_gated, is_official_url, load_routes
 from .validate import validate_row
 
@@ -76,7 +78,16 @@ class StateDeadlineExpired(RuntimeError):
 
 
 @contextmanager
-def state_deadline():
+def state_deadline(threaded=False):
+    if threaded:
+        token = worker_deadline.set(time.monotonic() + 1200)
+        try:
+            yield
+            bounded_timeout(1)
+        finally:
+            worker_deadline.reset(token)
+        return
+
     def expired(*_):
         raise StateDeadlineExpired("State deadline exceeded")
 
@@ -91,7 +102,8 @@ def state_deadline():
 
 def process_state(state, brief, client, fetcher, db):
     route = load_routes()[state]
-    if is_lexis_gated(route, route.entry_url):
+    gated = is_lexis_gated(route, route.entry_url)
+    if gated and not fetcher.interactive_captcha:
         return "blocked_needs_browser", {"reason": "Interactive publisher route"}
     feedback = None
     absence_notes = []
@@ -109,16 +121,26 @@ def process_state(state, brief, client, fetcher, db):
         candidates = discovery["official_urls"][:remaining]
         remaining -= len(candidates)
         urls = list(dict.fromkeys(u for u in candidates if is_official_url(state, u)))
+        if gated and not urls:
+            urls = [route.entry_url]
         usable = []
         for url in urls[: C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE]:
             db.attempt(state, "fetch", url)
             try:
                 snap = fetcher.fetch(state, url, discovery["expected_cite_tokens"])
+            except HumanSkipped:
+                return "blocked_needs_browser", {"reason": "Human skipped capture"}
             except RestrictedRedirect as exc:
                 restricted_redirect = True
                 failures.append(f"{url}: {exc}")
                 db.attempt(state, "restricted_redirect", str(exc))
                 continue
+            if (
+                fetcher.visible_browser
+                and not fetcher.interactive_captcha
+                and snap["fetch_barrier"] == "lexis-captcha"
+            ):
+                return "blocked_needs_browser", {"reason": "Publisher challenge"}
             if snap["usability_ok"]:
                 usable.append(snap)
             else:
@@ -149,7 +171,7 @@ def process_state(state, brief, client, fetcher, db):
     else:
         barriers = db.capture_barriers(state)
         status = "unusable_source"
-        if barriers & {"bot-block", "lexis-captcha"}:
+        if gated or barriers & {"bot-block", "lexis-captcha"}:
             status = "blocked_needs_browser"
         elif barriers == {"unreachable"} and not restricted_redirect:
             status = "site_unreachable"
@@ -203,7 +225,14 @@ def run_pipeline(
     output_json,
     max_states=C.APPROVED_TOTAL_STATE_CAP,
     rerun=False,
+    concurrency=1,
+    visible_browser=False,
+    interactive_captcha=False,
 ):
+    if type(concurrency) is not int or not 1 <= concurrency <= C.MAX_CONCURRENT_STATES:
+        raise ValueError(f"concurrency must be 1..{C.MAX_CONCURRENT_STATES}")
+    if interactive_captcha:
+        concurrency = 1
     states = list(dict.fromkeys(s.strip().upper() for s in states))
     if not 1 <= len(states) <= max_states <= C.APPROVED_TOTAL_STATE_CAP:
         raise ValueError("Run exceeds approved state cap or is empty")
@@ -240,13 +269,18 @@ def run_pipeline(
             db.start(key, states)
             db.verify_found_states()
             client = CodexClient()
-            fetcher = SnapshotFetcher(snapshots_dir, db.capture)
-            for state in states:
-                if db.finished(state) and not rerun:
-                    continue
+            fetcher = SnapshotFetcher(
+                snapshots_dir,
+                db.capture,
+                visible_browser=visible_browser,
+                interactive_captcha=interactive_captcha,
+            )
+            pending = [state for state in states if not db.finished(state) or rerun]
+
+            def run_state(state):
                 started = time.monotonic()
                 try:
-                    with state_deadline():
+                    with state_deadline(threaded=concurrency > 1):
                         status, result = process_state(
                             state, brief, client, fetcher, db
                         )
@@ -260,6 +294,13 @@ def run_pipeline(
                     status, result = "error", {"reason": str(exc)[:500]}
                 result["elapsed_s"] = round(time.monotonic() - started, 1)
                 db.finish(state, status, result)
+
+            if concurrency == 1:
+                for state in pending:
+                    run_state(state)
+            else:
+                with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                    list(pool.map(run_state, pending))
         finally:
             db.conn.close()
             summary = summarize_db(path, key)
@@ -280,6 +321,14 @@ def main(argv=None):
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--max-states", type=int, default=C.APPROVED_TOTAL_STATE_CAP)
     parser.add_argument("--rerun", action="store_true")
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        choices=range(1, C.MAX_CONCURRENT_STATES + 1),
+        default=1,
+    )
+    parser.add_argument("--visible-browser", action="store_true")
+    parser.add_argument("--interactive-captcha", action="store_true")
     args = parser.parse_args(argv)
     try:
         brief = (
@@ -295,6 +344,9 @@ def main(argv=None):
             args.output_json,
             args.max_states,
             args.rerun,
+            args.concurrency,
+            args.visible_browser,
+            args.interactive_captcha,
         )
     except ValueError as exc:
         parser.error(str(exc))

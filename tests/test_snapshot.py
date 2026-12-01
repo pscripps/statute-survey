@@ -265,6 +265,41 @@ class Snapshots(unittest.TestCase):
                 self.assertEqual(result[3], final)
                 self.assertEqual(page.wait_for_timeout.call_count, 4)
 
+    def test_visible_chrome_stops_on_challenge_without_input(self):
+        self.fetcher.visible_browser = True
+        with (
+            patch("statute_ops.snapshot.sync_playwright") as playwright,
+            patch("builtins.input") as human,
+        ):
+            launch = playwright.return_value.__enter__.return_value.chromium.launch
+            page = launch.return_value.new_page.return_value
+            page.url = TX
+            page.goto.return_value.status = 200
+            page.evaluate.return_value = ("Verify you are human", "")
+            result = SnapshotFetcher._browser(
+                self.fetcher, load_routes()["TX"], TX, ["16.02"]
+            )
+            self.assertEqual(result[-1], "lexis-captcha")
+            self.assertFalse(launch.call_args.kwargs["headless"])
+            page.wait_for_timeout.assert_not_called()
+            human.assert_not_called()
+
+    def test_lexis_human_still_rejects_challenge_and_wrong_section(self):
+        url = "https://advance.lexis.com/document"
+        for text in [
+            "Verify you are human " + TX_TEXT,
+            TX_TEXT.replace("16.02", "16.03"),
+        ]:
+            self.assertFalse(
+                validate_snapshot_text(200, text, url, ["16.02"], human=True)[0]
+            )
+
+    def test_section_dash_normalization(self):
+        for printed, expected in [("10–401", "10-401"), ("10-401", "10–401")]:
+            body = f"§ {printed}. " + TX_TEXT
+            self.assertTrue(validate_snapshot_text(200, body, TX, [expected])[0])
+            self.assertFalse(validate_snapshot_text(200, body, TX, ["10-40"])[0])
+
     def test_nav_only_section(self):
         text = (
             "Section 16.02. Interception "

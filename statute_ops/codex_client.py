@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import constants as C
+from .deadline import bounded_timeout
 
 
 class SearchlessDiscoveryError(RuntimeError):
@@ -194,7 +195,7 @@ class CodexClient:
                 cwd=tmp,
                 env=env,
                 input=instruction + "\n" + json.dumps(data),
-                timeout=240,
+                timeout=bounded_timeout(240),
                 capture_output=True,
                 text=True,
                 check=True,
@@ -213,7 +214,8 @@ class CodexClient:
             "https://legislation.nysenate.gov/pdf/laws/PEN250.00 and https://legislation.nysenate.gov/pdf/laws/PEN250.05 "
             "(never bare /pdf/laws/PEN or /laws/PEN/250.05 which 403s). Prefer WA app.leg.wa.gov/RCW/default.aspx?cite=..., "
             "TX tcss.legis.texas.gov/resources/{CODE}/htm/{CODE}.{CH}.htm or statutes.capitol.texas.gov/Docs/..., "
-            "and AL alison.legislature.state.al.us/code-of-alabama?section=...",
+            "and AL alison.legislature.state.al.us/code-of-alabama?section=.... For IN use static title HTML at iga.in.gov/ic/{year}/Title_{N}.html instead of SPA chapter shells. "
+            "For MD use statute text at mgaleg.maryland.gov. Section numbers may contain en-dashes (10–401).",
             {
                 "state": state,
                 "brief": brief.model_dump(),
