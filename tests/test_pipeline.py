@@ -173,6 +173,53 @@ class Pipeline(unittest.TestCase):
                 (3,),
             )
 
+    def test_interactive_workers_share_one_prompt(self):
+        from statute_ops.deadline import worker_deadline
+
+        self.browser_patch.stop()
+        ready = threading.Barrier(3, timeout=5)
+        prompted = threading.Event()
+        automated = threading.Event()
+        active = threading.Lock()
+        deadlines = []
+        original = runner.process_state
+
+        def process(state, brief, client, fetcher, db):
+            before = worker_deadline.get()
+            ready.wait()
+            if state == "WA":
+                self.assertTrue(prompted.wait(5))
+                result = original(state, brief, client, fetcher, db)
+                automated.set()
+                return result
+            result = original(state, brief, client, fetcher, db)
+            deadlines.append(worker_deadline.get() - before)
+            return result
+
+        def answer():
+            self.assertTrue(active.acquire(blocking=False))
+            try:
+                self.assertIsNone(worker_deadline.get())
+                prompted.set()
+                self.assertTrue(automated.wait(5))
+                return "skip"
+            finally:
+                active.release()
+
+        with (
+            patch.object(runner, "process_state", side_effect=process),
+            patch("statute_ops.snapshot.sync_playwright"),
+            patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
+            patch("builtins.input", side_effect=answer),
+            redirect_stderr(StringIO()),
+        ):
+            counts = self.execute(
+                ["GA", "TN", "WA"], concurrency=3, interactive_captcha=True
+            )["counts"]
+        self.assertEqual(counts, {"blocked_needs_browser": 2, "found": 1})
+        self.assertEqual(len(deadlines), 2)
+        self.assertTrue(all(extension > 0 for extension in deadlines))
+
     def test_human_capture_and_skip(self):
         self.browser_patch.stop()
         entry = load_routes()["GA"].entry_url
@@ -187,7 +234,6 @@ class Pipeline(unittest.TestCase):
             patch("statute_ops.snapshot.sync_playwright") as playwright,
             patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
             patch("builtins.input", side_effect=["", "skip"]),
-            patch.object(runner, "ThreadPoolExecutor") as pool,
             redirect_stderr(StringIO()),
         ):
             launch = playwright.return_value.__enter__.return_value.chromium.launch
@@ -204,7 +250,7 @@ class Pipeline(unittest.TestCase):
                     {status: 1},
                 )
             self.assertFalse(launch.call_args.kwargs["headless"])
-            pool.assert_not_called()
+            page.locator.assert_not_called()
         snapshot = json.loads(next(self.root.glob("snapshots/GA/*.json")).read_text())
         self.assertEqual(
             (snapshot["final_url"], snapshot["cleaned_text"]), (final, BODY + DAMAGES)

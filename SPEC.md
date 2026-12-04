@@ -29,7 +29,7 @@ Python fetches official state legislature URLs via HTTP, PDF extraction (deletin
 2. Official PDF returns a short complete statute (248 chars, NY Penal Law § 250.05) -> accepted as usable codified text; raw temp PDF is deleted.
 3. Official page returns bill markup (`Be it enacted by the Legislature`) or Lexis CAPTCHA -> rejected as `unusable_source` or `blocked_needs_browser` before distillation.
 
-For Pass 2, use `--rerun` to revisit checkpointed states. `--visible-browser` opens visible Chrome for unattended fallback and stops at a CAPTCHA. `--interactive-captcha` forces concurrency to 1. Complete the challenge or navigate to the target section in the open tab and press Enter, or type `skip` to keep the state blocked. Human captures go through the same official-URL, text, distillation, and blind-judge checks.
+For Pass 2, use `--rerun` to revisit checkpointed states. `--visible-browser` opens visible Chrome for unattended fallback and stops at a CAPTCHA. `--interactive-captcha` works with `--concurrency`. One interactive Chrome session uses the terminal at a time while automated states continue. Complete the challenge or navigate to the target section in the open tab and press Enter, or type `skip` to keep the state blocked. Human captures go through the same official-URL, text, distillation, and blind-judge checks.
 
 ### Schema-locked distillation and blind judge
 Schema-locked Codex CLI calls distill uniform structured rows strictly from saved official snapshots, and an isolated blind judge verifies every citation, verbatim quote, conduct-scope fit, and column claim before marking a state `found`.

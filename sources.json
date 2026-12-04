@@ -1703,7 +1703,7 @@
         "lexisnexis.com"
       ],
       "discovery": {
-        "entry_url": "https://www.lexisnexis.com/hottopics/tncode/",
+        "entry_url": "https://advance.lexis.com/container?config=014CJAA5ZGVhZjA3NS02MmMzLTRlZWQtOGJjNC00YzQ1MmZlNzc2YWYKAFBvZENhdGFsb2e9zYpNUjTRaIWVfyrur9ud",
         "strategy": "interactive_browser_required",
         "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
       },

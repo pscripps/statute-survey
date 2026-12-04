@@ -265,6 +265,38 @@ class Snapshots(unittest.TestCase):
                 self.assertEqual(result[3], final)
                 self.assertEqual(page.wait_for_timeout.call_count, 4)
 
+    def test_lexis_search_after_human_challenge(self):
+        route = load_routes()["TN"]
+        section = "39-13-601"
+        statute = TX_TEXT.replace("16.02", section)
+        with (
+            patch("statute_ops.snapshot.sync_playwright") as playwright,
+            patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
+            patch("builtins.input", side_effect=["", ""]) as human,
+        ):
+            page = playwright.return_value.__enter__.return_value.chromium.launch.return_value.new_page.return_value
+            page.url = route.entry_url
+            page.goto.return_value.status = 200
+            page.evaluate.side_effect = [
+                ("Search", ""),
+                ("Verify you are human", ""),
+                (statute, ""),
+            ]
+            result = SnapshotFetcher._browser(
+                self.fetcher, route, page.url, ["Tenn. Code § " + section], human=True
+            )
+            locator = page.locator.return_value
+            locator.first.fill.assert_called_once_with(section)
+            locator.first.press.assert_called_once_with("Enter")
+            pattern = locator.filter.call_args.kwargs["has_text"]
+            self.assertRegex("Section " + section, pattern)
+            self.assertNotRegex(section + "0", pattern)
+            locator.filter.return_value.first.click.assert_called_once_with(
+                timeout=10000
+            )
+            self.assertEqual(result[3], statute)
+            self.assertEqual(human.call_count, 2)
+
     def test_visible_chrome_stops_on_challenge_without_input(self):
         self.fetcher.visible_browser = True
         with (

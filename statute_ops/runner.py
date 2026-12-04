@@ -196,6 +196,8 @@ def process_state(state, brief, client, fetcher, db):
         start_url = usable[0]["final_url"]
 
     def distill(feedback=None):
+        if fetcher.interactive_captcha:
+            print(f"{state}: distilling...", file=sys.stderr, flush=True)
         db.attempt(state, "distill", feedback)
         distilled = client.distill_state(state, brief, usable, feedback=feedback)
         db.attempt(state, "distilled", distilled)
@@ -208,6 +210,8 @@ def process_state(state, brief, client, fetcher, db):
     if errors:
         return "failed_validation", {"issues": errors}
     for attempt in range(2):
+        if fetcher.interactive_captcha:
+            print(f"{state}: judging...", file=sys.stderr, flush=True)
         db.attempt(state, "judge")
         judgment = client.judge_state(state, brief, row, usable)
         db.attempt(state, "judgment", judgment)
@@ -242,8 +246,6 @@ def run_pipeline(
 ):
     if type(concurrency) is not int or not 1 <= concurrency <= C.MAX_CONCURRENT_STATES:
         raise ValueError(f"concurrency must be 1..{C.MAX_CONCURRENT_STATES}")
-    if interactive_captcha:
-        concurrency = 1
     states = list(dict.fromkeys(s.strip().upper() for s in states))
     if not 1 <= len(states) <= max_states <= C.APPROVED_TOTAL_STATE_CAP:
         raise ValueError("Run exceeds approved state cap or is empty")
@@ -304,6 +306,8 @@ def run_pipeline(
                 except Exception as exc:  # noqa: BLE001 - checkpoint an unexpected state failure.
                     status, result = "error", {"reason": str(exc)[:500]}
                 result["elapsed_s"] = round(time.monotonic() - started, 1)
+                if fetcher.interactive_captcha:
+                    print(f"{state}: -> {status}", file=sys.stderr, flush=True)
                 db.finish(state, status, result)
 
             if concurrency == 1:

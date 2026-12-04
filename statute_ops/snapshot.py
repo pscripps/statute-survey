@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -22,10 +22,41 @@ from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
 from . import constants as C
-from .deadline import bounded_timeout
+from .deadline import bounded_timeout, pause_deadline
 from .sources import is_lexis_gated, is_official_url, load_routes
 
 DASHES = str.maketrans({code: "-" for code in range(0x2010, 0x2015)})
+
+
+def search_lexis_section(page, state, tokens):
+    match = re.search(
+        r"\b\d+[A-Za-z]*(?:-\d+[A-Za-z]*)+", " ".join(tokens).translate(DASHES)
+    )
+    if not match:
+        return False
+    target = match.group()
+    box = page.locator(
+        ':is(input[placeholder*="Enter search terms" i], input[aria-label*="search" i], input[type="search"], input[type="text"]):visible'
+    ).first
+    if not box.is_visible():
+        return False
+
+    print(
+        f"{state}: searching Lexis for {target}...",
+        file=sys.stderr,
+        flush=True,
+    )
+    box.fill(target)
+    box.press("Enter")
+    result = (
+        page.locator(
+            "a:visible, button:visible, [role=link]:visible, [role=button]:visible"
+        )
+        .filter(has_text=re.compile(r"(?<![\w-])" + re.escape(target) + r"(?![\w-])"))
+        .first
+    )
+    result.click(timeout=1000 * bounded_timeout(10))
+    return True
 
 
 def section_patterns(tokens):
@@ -188,6 +219,7 @@ class SnapshotFetcher:
         self.interactive_captcha = interactive_captcha
         self.last = {}
         self.host_locks = {}
+        self.human_prompt_lock = threading.Lock()
         self.registry_lock = threading.Lock()
 
     def _host_lock(self, url):
@@ -301,15 +333,9 @@ class SnapshotFetcher:
                 return url, 0, "", "", "lexis-captcha"
             raise
         status = res.status if res else 0
-        if human:
-            import signal
 
+        def prompt():
             page.bring_to_front()
-            saved_alarm = (
-                signal.alarm(0)
-                if threading.current_thread() is threading.main_thread()
-                else 0
-            )
             cite_hint = f" (target: {', '.join(tokens[:3])})" if tokens else ""
             print(
                 f"\n{route.state}: Opened {page.url}{cite_hint}\n"
@@ -318,21 +344,20 @@ class SnapshotFetcher:
                 end="",
                 flush=True,
             )
-            try:
+            with pause_deadline():
                 while not select.select([sys.stdin], [], [], 0)[0]:
                     page.wait_for_timeout(100)
                 try:
                     answer = input().strip().lower()
                 except EOFError:
                     answer = "skip"
-            finally:
-                if (
-                    saved_alarm
-                    and threading.current_thread() is threading.main_thread()
-                ):
-                    signal.alarm(saved_alarm)
             if answer:
                 raise HumanSkipped()
+
+        if human:
+            prompt()
+        search_attempted = False
+        document_prompt_available = False
         deadline = time.monotonic() + min(12, C.PLAYWRIGHT_TIMEOUT_MS / 1000)
         while True:
             if gated_navigation and not human:
@@ -344,6 +369,22 @@ class SnapshotFetcher:
             ok, reason = validate_snapshot_text(
                 status, text, page.url, tokens, human=human
             )
+            if reason == "lexis-captcha" and document_prompt_available:
+                document_prompt_available = False
+                prompt()
+                deadline = time.monotonic() + 12
+                continue
+            if (
+                human
+                and not ok
+                and not search_attempted
+                and urlsplit(page.url).hostname == "advance.lexis.com"
+            ):
+                search_attempted = True
+                if search_lexis_section(page, route.state, tokens):
+                    document_prompt_available = True
+                    deadline = time.monotonic() + 12
+                    continue
             if reason in {"lexis-captcha", "bot-block"}:
                 return page.url, status, page.title(), text, reason
             if markup and amendment_markup(BeautifulSoup(markup, "html.parser")):
@@ -410,9 +451,12 @@ class SnapshotFetcher:
         return json.loads(path.read_text())
 
     def _human_capture(self, route, url, tokens):
-        final, status, title, text, *reasons = self._browser(
-            route, url, tokens, human=True
-        )
+        with ExitStack() as session:
+            with pause_deadline():
+                session.enter_context(self.human_prompt_lock)
+            final, status, title, text, *reasons = self._browser(
+                route, url, tokens, human=True
+            )
         return self._save(
             route.state,
             url,
