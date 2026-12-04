@@ -124,7 +124,15 @@ def process_state(state, brief, client, fetcher, db):
         candidates = discovery["official_urls"][:remaining]
         remaining -= len(candidates)
         urls = list(dict.fromkeys(u for u in candidates if is_official_url(state, u)))
-        if gated and not urls:
+        if fetcher.interactive_captcha:
+            urls = [
+                u
+                for u in urls
+                if not u.lower().split("#")[0].split("?")[0].endswith(".pdf")
+            ]
+            if gated or not urls:
+                urls = [route.entry_url]
+        elif gated and not urls:
             urls = [route.entry_url]
         usable = []
         for url in urls[: C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE]:

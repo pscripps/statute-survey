@@ -529,9 +529,6 @@ class SnapshotFetcher:
                 tokens,
                 *reasons,
             )
-        if self.interactive_captcha and record["fetch_barrier"] in {
-            "lexis-captcha",
-            "bot-block",
-        }:
+        if self.interactive_captcha and not record["usability_ok"]:
             return self._human_capture(route, url, tokens)
         return record

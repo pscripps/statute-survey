@@ -71,7 +71,7 @@
         "encoding": "windows-1252",
         "tls": null
       },
-      "known_procedure_notes": "reported accessible without browser control via print-range params; serves undeclared windows-1252 — decode cp1252",
+      "known_procedure_notes": "reported accessible without browser control via print-range params; serves undeclared windows-1252 \u2014 decode cp1252",
       "last_verified": "re-test 2026-07-02"
     },
     {
@@ -114,10 +114,11 @@
       "official_domains": [
         "advance.lexis.com",
         "arkleg.state.ar.us",
-        "www.arkleg.state.ar.us"
+        "www.arkleg.state.ar.us",
+        "lexisnexis.com"
       ],
       "discovery": {
-        "entry_url": "https://advance.lexis.com",
+        "entry_url": "https://www.lexisnexis.com/hottopics/arcode/",
         "strategy": "interactive_browser_required",
         "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
       },
@@ -380,10 +381,11 @@
       "official_domains": [
         "advance.lexis.com",
         "legis.ga.gov",
-        "www.legis.ga.gov"
+        "www.legis.ga.gov",
+        "lexisnexis.com"
       ],
       "discovery": {
-        "entry_url": "https://advance.lexis.com",
+        "entry_url": "https://www.lexisnexis.com/hottopics/gacode/",
         "strategy": "interactive_browser_required",
         "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
       },
@@ -951,10 +953,11 @@
         "name": "Mississippi"
       },
       "official_domains": [
-        "advance.lexis.com"
+        "advance.lexis.com",
+        "lexisnexis.com"
       ],
       "discovery": {
-        "entry_url": "https://advance.lexis.com",
+        "entry_url": "https://www.lexisnexis.com/hottopics/mscode/",
         "strategy": "interactive_browser_required",
         "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
       },
@@ -1123,7 +1126,7 @@
         "encoding": "windows-1252",
         "tls": null
       },
-      "known_procedure_notes": "reported accessible without browser control; serves undeclared windows-1252 — decode cp1252 or quotes with curly apostrophes corrupt",
+      "known_procedure_notes": "reported accessible without browser control; serves undeclared windows-1252 \u2014 decode cp1252 or quotes with curly apostrophes corrupt",
       "last_verified": "re-test 2026-07-02"
     },
     {
@@ -1236,7 +1239,7 @@
         "nmonesource.com"
       ],
       "discovery": {
-        "entry_url": "https://nmonesource.com/nmos/nmsa/en/nav_date.do?iframe=true",
+        "entry_url": "https://nmonesource.com/nmos/nmsa/en/nav_date.do",
         "strategy": "official_entry",
         "instructions": "Start at the NMSA chapter navigation and follow retrieval.procedure_path to discover the chapter item, document ID and citation anchor. Use the documented JSON fragment request and continuation handling rather than assuming one fragment contains exactly one section."
       },
@@ -1288,7 +1291,7 @@
           ],
           "historical_test": "Used the same public mechanism for LAWS 2023, CHAPTER 67 (HJC/House Bill 232, w/ec; Approved March 30, 2023) and LAWS 2025, CHAPTER 60 (Senate Bill 57; Approved April 7, 2025). The 2023 amendment of 14-2-1 ends at L, as otherwise provided by law. The current consolidated section ends at N and contains intervening medical-provider/child-advocate provisions; the 2025 ch.60 amendment alone is not the complete current consolidation. These are meaningful historical enactment comparisons, not year-specific consolidated snapshots.",
           "next_materially_different_approach": "Use discovered fragment anchors for current chapters; a historical consolidated collection would require a separately identified publisher dataset.",
-          "publisher_version_label": "NMSA 1978, Chapter 14 — Records, Legal Notices and Oaths; documentFragmentsUploadDate 2026-09-03T21:37:42.481379Z is upload metadata"
+          "publisher_version_label": "NMSA 1978, Chapter 14 \u2014 Records, Legal Notices and Oaths; documentFragmentsUploadDate 2026-09-03T21:37:42.481379Z is upload metadata"
         },
         "procedure_path": "procedures/new-mexico-qweri.md"
       },
@@ -1556,7 +1559,7 @@
         "encoding": "windows-1252",
         "tls": null
       },
-      "known_procedure_notes": "reported accessible without browser control; serves windows-1252 — decode cp1252. Public-records review petitions: AG = ORS 192.411, DA (local bodies) = 192.415 (192.401 is the health-board special path)",
+      "known_procedure_notes": "reported accessible without browser control; serves windows-1252 \u2014 decode cp1252. Public-records review petitions: AG = ORS 192.411, DA (local bodies) = 192.415 (192.401 is the health-board special path)",
       "last_verified": "re-test 2026-07-02"
     },
     {
@@ -1579,7 +1582,7 @@
         "procedure_id": "plain_get",
         "legacy_access": "publisher navigation required; consolidated title HTML/PDF/DOCX offered",
         "probe": {
-          "cite": "13 Pa.C.S. § 1102",
+          "cite": "13 Pa.C.S. \u00a7 1102",
           "snippet": "Scope of division.",
           "values": {
             "title": "13"
@@ -1696,10 +1699,11 @@
       },
       "official_domains": [
         "advance.lexis.com",
-        "publications.tnsosfiles.com"
+        "publications.tnsosfiles.com",
+        "lexisnexis.com"
       ],
       "discovery": {
-        "entry_url": "https://advance.lexis.com",
+        "entry_url": "https://www.lexisnexis.com/hottopics/tncode/",
         "strategy": "interactive_browser_required",
         "instructions": "Follow an official state code referral into Lexis when available, then use a normal browser session to search the exact citation in the requested edition or current collection. Verify the section identity, complete body and publisher edition label. Stop if the session reaches only a startup shell, login or entitlement prompt, access challenge, or incomplete text; record the session-specific result without treating it as global unavailability."
       },
