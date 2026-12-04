@@ -1914,7 +1914,8 @@
         "name": "West Virginia"
       },
       "official_domains": [
-        "code.wvlegislature.gov"
+        "code.wvlegislature.gov",
+        "www.wvlegislature.gov"
       ],
       "discovery": {
         "entry_url": "https://code.wvlegislature.gov",

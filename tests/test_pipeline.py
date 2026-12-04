@@ -640,3 +640,41 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.execute(["WA", "TX"])
         self.assertEqual(json.loads(self.output.read_text())["rows"], [])
+
+    def test_state_citation_formats_and_en_dash_ranges(self):
+        cases = [
+            ("AK", "Alaska Stat. §§ 42.20.300–42.20.390", "Sec. 42.20.300. "),
+            ("ME", "Me. Rev. Stat. tit. 15, §§ 709–712", "§ 709. Definitions. "),
+            ("IA", "Iowa Code § 808B.2 (2026)", "808B.2 Unlawful acts. "),
+            ("NH", "RSA 570-A:2", "570-A:2 Interception. "),
+            ("OR", "Or. Laws 2025 ch. 12, § 165.540", "165.540 Obtaining contents. "),
+            ("PA", "18 Pa.C.S. § 5703", "§ 5703. Interception. "),
+            ("VT", "13 V.S.A. § 8101. Definitions", "§ 8101. Definitions. "),
+            ("WV", "W. Va. Code § 62-1D-3", "§62-1D-3. Interception. "),
+        ]
+        routes = load_routes()
+        for state, citation, snippet in cases:
+            url = f"https://{routes[state].official_domains[0]}/sec"
+            row = copy.deepcopy(self.row)
+            row.update(
+                exact_citation=citation,
+                start_of_act_url=url,
+                operative_section_urls=[url],
+            )
+            for col in row["columns"]:
+                col["source_url"] = url
+            snap = {
+                "requested_url": url,
+                "final_url": url,
+                "usability_ok": True,
+                "cleaned_text": snippet + QUOTE + " " + DAMAGES,
+            }
+            self.assertEqual(
+                validate_row(row, self.brief, routes[state], [snap]), [], state
+            )
+        bad_row = copy.deepcopy(self.row)
+        bad_row["exact_citation"] = "Alaska Stat. §§ 99.99.999–99.99.998"
+        self.assertIn(
+            "Citation section missing from saved text",
+            validate_row(bad_row, self.brief, routes["WA"], self.snaps),
+        )

@@ -30,7 +30,8 @@ def validate_row(row, brief, route, snapshots):
         if url not in texts:
             errors.append(f"Unfetched operative URL {url}")
     combined = " ".join(texts[url] for url in urls if url in texts)
-    citation = re.sub(r"\(\s*\d{4}\s*\)", "", normalize(row["exact_citation"]))
+    raw_citation = re.sub(r"[–—]", " ", row["exact_citation"])
+    citation = re.sub(r"\(\s*\d{4}\s*\)", "", normalize(raw_citation))
     # A section marker or code name can follow a standalone title number.
     citation = re.split(
         r"§+|\bsections?\b|\bsecs?\.", citation, maxsplit=1, flags=re.IGNORECASE
