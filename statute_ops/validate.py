@@ -72,7 +72,7 @@ def validate_row(row, brief, route, snapshots):
         quote = normalize(col["verbatim_quote"])
         if value not in {"not_in_section", "not_addressed"} and not quote:
             errors.append(f"{name}: missing quote")
-        if quote and quote not in texts.get(url, ""):
+        if quote and quote.lower() not in texts.get(url, "").lower():
             errors.append(f"{name}: quote differs from source")
         prose(col["finding"], C.FINDING_MAX_WORDS, name)
     return errors

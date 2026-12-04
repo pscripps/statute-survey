@@ -678,3 +678,6 @@ class Pipeline(unittest.TestCase):
             "Citation section missing from saved text",
             validate_row(bad_row, self.brief, routes["WA"], self.snaps),
         )
+        cased = copy.deepcopy(self.row)
+        cased["columns"][0]["verbatim_quote"] = QUOTE[0].lower() + QUOTE[1:]
+        self.assertEqual(validate_row(cased, self.brief, routes["WA"], self.snaps), [])

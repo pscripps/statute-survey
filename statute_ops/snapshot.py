@@ -302,17 +302,35 @@ class SnapshotFetcher:
             raise
         status = res.status if res else 0
         if human:
+            import signal
+
+            page.bring_to_front()
+            saved_alarm = (
+                signal.alarm(0)
+                if threading.current_thread() is threading.main_thread()
+                else 0
+            )
+            cite_hint = f" (target: {', '.join(tokens[:3])})" if tokens else ""
             print(
-                f"{route.state}: Complete any CAPTCHA or navigate to the target statutory section in this Chrome tab. Press Enter to capture or type skip.",
+                f"\n{route.state}: Opened {page.url}{cite_hint}\n"
+                f"  Complete any CAPTCHA or navigate to the statute in Chrome, then press Enter to capture (or type skip): ",
                 file=sys.stderr,
+                end="",
                 flush=True,
             )
-            while not select.select([sys.stdin], [], [], 0)[0]:
-                page.wait_for_timeout(100)
             try:
-                answer = input().strip().lower()
-            except EOFError:
-                answer = "skip"
+                while not select.select([sys.stdin], [], [], 0)[0]:
+                    page.wait_for_timeout(100)
+                try:
+                    answer = input().strip().lower()
+                except EOFError:
+                    answer = "skip"
+            finally:
+                if (
+                    saved_alarm
+                    and threading.current_thread() is threading.main_thread()
+                ):
+                    signal.alarm(saved_alarm)
             if answer:
                 raise HumanSkipped()
         deadline = time.monotonic() + min(12, C.PLAYWRIGHT_TIMEOUT_MS / 1000)

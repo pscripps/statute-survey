@@ -5,6 +5,7 @@ import os
 import signal
 import sqlite3
 import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -111,6 +112,8 @@ def process_state(state, brief, client, fetcher, db):
     failures = []
     remaining = C.MAX_CANDIDATE_URLS_PER_STATE
     for _ in range(C.MAX_DISCOVERY_CALLS_PER_STATE):
+        if fetcher.interactive_captcha:
+            print(f"{state}: discovering official URLs...", file=sys.stderr, flush=True)
         db.attempt(state, "discover", feedback)
         try:
             discovery = client.discover_state(state, brief, route, feedback=feedback)
