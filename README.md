@@ -29,7 +29,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Run a survey with the built-in wiretapping preset (capped at 10 states per run by default):
+Run a survey with the built-in wiretapping preset (supports `--concurrency 1..5` across hosts, `--visible-browser` for headless-blocking sites, and `STATUTE_OPS_MODEL` to override the default Codex model):
 
 ```bash
 python -m statute_ops.runner \
@@ -37,19 +37,23 @@ python -m statute_ops.runner \
   --states WA,TX,NY,AL,GA \
   --db data/proof-wiretapping.db \
   --snapshots-dir data/snapshots/wiretapping \
-  --output-json examples/wiretapping-sample.json
+  --output-json data/runs/wiretapping/survey_output.json \
+  --concurrency 3 \
+  --visible-browser
 ```
+
+Every run writes both the JSON dataset (`survey_output.json`) and a companion Markdown summary (`survey_output.md`) with hyperlinked official citations, per-state timing, and a grouped triage queue (separating `blocked_needs_browser`, `site_unreachable` transitory outages, `failed_validation`, `failed_judge`, and `unusable_source`).
 
 Run the offline test suite:
 
 ```bash
-pytest
+python -m unittest discover
 ```
 
 ## Repository layout
 
-- `statute_ops/`: Core Python package (`intake.py`, `sources.py`, `snapshot.py`, `codex_client.py`, `validate.py`, `db.py`, `report.py`, `runner.py`).
-- `sources.json`: 50-state + DC official legislature host registry, fetch tiers, and encoding/access notes.
+- `statute_ops/`: Core Python package (`intake.py`, `sources.py`, `snapshot.py`, `codex_client.py`, `validate.py`, `db.py`, `report.py`, `runner.py`, `deadline.py`).
+- `sources.json`: 50-state official legislature host registry, fetch tiers, and encoding/access notes.
 - `SKILL.md`: AI agent skill entrypoint for running `statute_ops`.
 - `SPEC.md`: Behavioral contract and pipeline requirements.
 - `FAILURES.md`: Regression ledger of legislature-site barriers and extraction failure modes.
