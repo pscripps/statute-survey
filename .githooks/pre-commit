@@ -15,3 +15,7 @@ while IFS= read -r -d '' path; do
         [[ $status == 1 ]] || exit "$status"
     fi
 done < "$paths"
+
+if [ -x "${HOME}/repos/home/hooks/pre-commit" ]; then
+    "${HOME}/repos/home/hooks/pre-commit" "$@"
+fi
