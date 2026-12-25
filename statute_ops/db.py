@@ -17,6 +17,23 @@ def read_result(data):
     return result
 
 
+def valid_capture(record, state, digest):
+    if not isinstance(record, dict) or record.get("sha256") != digest:
+        return False
+    payload = record.copy()
+    del payload["sha256"]
+    return (
+        payload.get("state") == state
+        and payload.get("usability_ok")
+        and all(
+            is_official_url(state, payload.get(k, ""))
+            for k in ("requested_url", "final_url")
+        )
+        and hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        == digest
+    )
+
+
 def verified_bundle(conn, state, run, result):
     # Reused bundles may span runs. Old results implicitly reference their run.
     ids = result.get("snapshot_ids", [])
@@ -34,17 +51,7 @@ def verified_bundle(conn, state, run, result):
             disk = json.loads(Path(path).read_text())
         except (OSError, ValueError):
             return []
-        if not isinstance(disk, dict) or disk.pop("sha256", None) != digest:
-            return []
-        if (
-            hashlib.sha256(json.dumps(disk, sort_keys=True).encode()).hexdigest()
-            != digest
-            or disk["state"] != state
-            or not disk["usability_ok"]
-            or not all(
-                is_official_url(state, disk[k]) for k in ("requested_url", "final_url")
-            )
-        ):
+        if not valid_capture(disk, state, digest):
             return []
         bundle.append(
             dict(disk, sha256=digest, content_sha256=content_hash(disk["cleaned_text"]))

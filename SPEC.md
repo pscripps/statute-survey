@@ -52,7 +52,7 @@ Validate every distinct cited section and both endpoints of ranges against the o
 
 Allow two discovery calls, six candidate fetches and five usable snapshots per state. By default, one bounded search call per validated state checks the state's official domains for missing companion sections in split chapters and repairs malformed discovery URLs. If the bundle grows, Python extracts and validates the row once more. Every search call must record a completed search event. Do not retry the completeness call. Fetch only new registry-approved URLs. Log section numbers missing from the captured text in the attempt history. `--skip-completeness` skips only this search.
 
-For each validated candidate, call one blind judge with expanded column enums. Where `allow_other` is true, include `other` and `not_in_section`. Send rows with newly captured companion sections or core values of `mixed`, `other` or `not_in_section` directly to `--flagged-judge-model` with `--flagged-judge-effort` (default low). All others use `--judge-model`. Rejection ends review.
+For each validated candidate, call one blind judge with expanded column enums. Where `allow_other` is true, include `other` and `not_in_section`. Send rows with newly captured companion sections or core values of `mixed`, `other` or `not_in_section` directly to `--flagged-judge-model` with `--flagged-judge-effort` (default low). All others use `--judge-model`. Off-topic rejection ends review. For other judge failures, the flagged model repairs the row once. Validate it again before one final flagged review.
 
 ### Persistence and reporting
 

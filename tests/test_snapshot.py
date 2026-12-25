@@ -100,6 +100,18 @@ class Snapshots(unittest.TestCase):
         self.assertEqual(s["fetch_tier"], "official_pdf")
         self.browser.assert_not_called()
 
+    def test_pdf_cleanup_before_section_matching(self):
+        url = load_routes()["KS"].entry_url
+        body = "21-6101. Breach of privacy. " + "Statutory text. " * 15
+        raw = "\ufeff" + body + "\nCASE ANNOTATIONS\nSee K.S.A. 22-2513."
+        snap = self.fetcher._save(
+            "KS", url, url, 200, "official_pdf", "application/pdf", "", raw,
+            ["21-6101", "22-2513"],
+        )
+        self.assertEqual(snap["fetch_tier"], "official_pdf")
+        self.assertEqual(snap["cleaned_text"], body.strip())
+        self.assertEqual(snap["missing_tokens"], ["22-2513"])
+
     def test_short_pdf_with_full_citations(self):
         self.assertEqual(len(NY_TEXT), 248)
         self.assertEqual(
@@ -422,3 +434,130 @@ class Snapshots(unittest.TestCase):
         self.assertEqual(snap["cleaned_text"], text)
         self.assertEqual(snap["usability_reason"], "missing expected section")
         self.browser.assert_not_called()
+
+    def test_portal_metadata(self):
+        from statute_ops.sources import is_gated_portal, is_lexis_gated
+
+        routes = load_routes()
+        self.assertIn("GraphQL", routes["AL"].instructions)
+        self.assertEqual(routes["NM"].procedure_id, "new_mexico_qweri")
+        for helper, states in [
+            (is_lexis_gated, {"AR", "GA", "MS", "TN"}),
+            (is_gated_portal, {"AR", "GA", "MS", "TN", "NM"}),
+        ]:
+            self.assertEqual(
+                {s for s, r in routes.items() if helper(r, r.entry_url)}, states
+            )
+        self.assertTrue(is_gated_portal(routes["WA"], routes["NM"].entry_url))
+
+    def test_capture_cleanup_before_validation(self):
+        self.http.return_value = response(
+            TX,
+            200,
+            "\ufeff" + TX_TEXT.replace("16.02", "16.\ufeff02"),
+            "text/html; charset=utf-8",
+        )
+        self.assertEqual(
+            self.fetcher.fetch("TX", TX, ["16.02"])["cleaned_text"], TX_TEXT.strip()
+        )
+        self.http.return_value = response(TX, 403, "", "text/html")
+        self.browser.return_value = TX, 200, "title", "\ufeff" + TX_TEXT
+        self.assertNotIn("\ufeff", self.fetcher.fetch("TX", TX)["cleaned_text"])
+
+    def test_nxt_popup_boundaries(self):
+        from statute_ops.snapshot import sanitize_text
+
+        leak = '");\nwin.document.write(" "); win.document.write(document.getElementById(popup_id).innerHTML);'
+        for tail in (
+            "",
+            "\n} function openObject(url) { var width = 1; } function openNamedPopup(a) { win.resizeTo(width,height) } // -->",
+        ):
+            self.assertEqual(
+                sanitize_text("Definitions." + leak + tail + " (a) Wire means", "NJ"),
+                "Definitions. (a) Wire means",
+            )
+
+    def test_popup_with_quoted_semicolon(self):
+        from statute_ops.snapshot import sanitize_text
+
+        text = 'Definitions. win.document.write("&nbsp;"); (a) Wire means'
+        self.assertEqual(sanitize_text(text, "NJ"), "Definitions.  (a) Wire means")
+
+    def test_annotation_boundaries(self):
+        from statute_ops.snapshot import sanitize_text
+
+        body = "Definitions and exceptions.\nSource: L. 97."
+        for heading in ("18-9-304. Criminal penalty.", "PART 3", "ARTICLE 9"):
+            text = (
+                body + "\nANNOTATION\nPeople v. Morton, §\n18-10-101. More notes.\n" + heading + "\nCivil remedy."
+            )
+            self.assertEqual(
+                sanitize_text(text, "CO"), body + "\n" + heading + "\nCivil remedy."
+            )
+        for heading in (
+            "CASE ANNOTATIONS",
+            "Attorney General’s Opinions:",
+            "Law Review and Bar Journal References:",
+        ):
+            self.assertEqual(
+                sanitize_text(body + "\n" + heading + "\nNotes", "KS"), body
+            )
+
+    def test_inline_colorado_annotations(self):
+        from statute_ops.snapshot import sanitize_text
+
+        body = "18-9-303. Wiretapping prohibited. Session Laws of Colorado 2006."
+        for heading in ("18-9-304. Eavesdropping prohibited.", "PART 3", "ARTICLE 9",
+                        "18-\n[…]\n9-110. Public buildings."):
+            for sep in (" ", "\n"):
+                text = (body + " ANNOTATION See § 18-8-211. More notes." + sep
+                        + heading + " ANNOTATION Notes. 18-9-305. Exceptions.")
+                self.assertEqual(sanitize_text(text, "CO"),
+                                 body + sep + heading + " 18-9-305. Exceptions.")
+
+    def test_kansas_annotation_citations_are_not_headings(self):
+        from statute_ops.snapshot import sanitize_text
+
+        for note in (
+            "CASE ANNOTATIONS See K.S.A. 2023 Supp. 22-2513.",
+            "Attorney General's Opinions: Attorney General Opinion No. 95-12.",
+        ):
+            with self.subTest(note=note):
+                text = f"21-6101. Privacy. {note} More notes.\n22-2514. Interception."
+                self.assertEqual(
+                    sanitize_text(text, "KS"), "21-6101. Privacy.\n22-2514. Interception."
+                )
+
+    def test_kansas_annotations_resume_at_each_section(self):
+        from statute_ops.snapshot import sanitize_text
+
+        text = (
+            "21-6101. Breach of privacy. CASE ANNOTATIONS See K.S.A. 22-2513. State v. X. "
+            "22-2514. Authorized interception. Law Review and Bar Journal References: Notes.\n"
+            "22-2517. Unlawful interception. Attorney General's Opinions: Notes. "
+            "22-2518. Civil action. CASE ANNOTATIONS More notes."
+        )
+        self.assertEqual(
+            sanitize_text(text, "KS"),
+            "21-6101. Breach of privacy. 22-2514. Authorized interception.\n"
+            "22-2517. Unlawful interception. 22-2518. Civil action.",
+        )
+
+    def test_registry_overrides_wrong_charset(self):
+        url = load_routes()["AK"].entry_url
+        text = "§ 1. “Private” includes a person’s call. " * 6
+        self.http.return_value = response(
+            url, 200, text.encode("windows-1252"), "text/html; charset=utf-8"
+        )
+        self.assertEqual(self.fetcher.fetch("AK", url)["cleaned_text"], text.strip())
+
+    def test_nj_colon_section_marker_is_usable(self):
+        text = (
+            "2A:156A-3. Interception, disclosure, use of wire, electronic, oral communication; violation\n"
+            "3. Except as otherwise specifically provided in this act, any person who purposely intercepts "
+            "any wire, electronic or oral communication shall be guilty of a crime of the third degree."
+        )
+        ok, reason = validate_snapshot_text(
+            200, text, "https://lis.njleg.state.nj.us/nxt/gateway.dll/statutes/1/112/2241", ["2A:156A-3"]
+        )
+        self.assertTrue(ok, reason)

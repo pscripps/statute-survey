@@ -18,14 +18,20 @@ from .codex_client import CodexClient, SearchlessDiscoveryError, search_counts
 from .db import SurveyDB
 from .deadline import bounded_timeout, worker_deadline
 from .intake import ResearchBrief, build_locked_brief
-from .report import export_json, export_markdown, format_report, summarize_db
+from .report import (
+    export_html,
+    export_json,
+    export_markdown,
+    format_report,
+    summarize_db,
+)
 from .snapshot import (
     HumanSkipped,
     RestrictedRedirect,
     SnapshotFetcher,
     section_patterns,
 )
-from .sources import is_lexis_gated, is_official_url, load_routes
+from .sources import is_gated_portal, is_official_url, load_routes
 from .validate import citation_tokens, uncovered_sections, validate_row
 
 
@@ -144,7 +150,7 @@ class StateWork:
         self.fetcher = fetcher
         self.db = db
         self.route = load_routes()[state]
-        self.gated = is_lexis_gated(self.route, self.route.entry_url)
+        self.gated = is_gated_portal(self.route, self.route.entry_url)
         self.rerun = rerun
         self.refresh = refresh
         self.skip_completeness = skip_completeness
@@ -165,6 +171,8 @@ class StateWork:
             },
             "models": {},
             "discover_calls": 0,
+            "distill_calls": 0,
+            "judge_calls": 0,
             "completeness_calls": 0,
             "discover_search_count": 0,
             "completeness_search_count": 0,
@@ -172,13 +180,14 @@ class StateWork:
         }
 
     @contextmanager
-    def stage(self, name, detail=None, model=None, effort=None):
+    def stage(self, name, detail=None, model=None, effort=None, *, repair=False):
         self.db.attempt(self.state, name, detail)
         if model:
-            self.meta["models"][name] = {"model": model, "effort": effort}
+            key = name + "_repair" if repair else name
+            self.meta["models"][key] = {"model": model, "effort": effort}
+            self.meta[name + "_calls"] += 1
         search = name in {"discover", "completeness"}
         if search:
-            self.meta[name + "_calls"] += 1
             token = search_counts.set([])
         started = time.perf_counter()
         try:
@@ -350,12 +359,22 @@ class StateWork:
                 self.meta["cache_status"] = "unchanged"
                 return "found", dict(previous, _completeness_done=complete)
 
-    def distill(self, feedback=None):
-        with self.stage(
-            "distill", feedback, C.DEFAULT_DISTILL_MODEL, C.DEFAULT_DISTILL_EFFORT
-        ):
+    def distill(
+        self,
+        feedback=None,
+        *,
+        model=C.DEFAULT_DISTILL_MODEL,
+        effort=C.DEFAULT_DISTILL_EFFORT,
+        repair=False,
+    ):
+        with self.stage("distill", feedback, model, effort, repair=repair):
             distilled = self.client.distill_state(
-                self.state, self.brief, list(self.usable), feedback=feedback
+                self.state,
+                self.brief,
+                list(self.usable),
+                feedback=feedback,
+                model=model,
+                effort=effort,
             )
         self.db.attempt(self.state, "distilled", distilled)
         row = dict(distilled, start_of_act_url=self.start_url)
@@ -423,7 +442,21 @@ class StateWork:
             for c in row["columns"]
         )
         model, effort = self.flagged if flagged else self.baseline
-        with self.stage("judge", model=model, effort=effort):
+        outcome = self.judge(row, model, effort)
+        if outcome[0] != "failed_judge":
+            return outcome
+        model, effort = self.flagged
+        feedback = [
+            "Blind judge repair: correct these issues using only the saved statutes.",
+            *outcome[1]["issues"],
+        ]
+        row, errors = self.distill(feedback, model=model, effort=effort, repair=True)
+        if errors:
+            return "failed_validation", {"issues": errors}
+        return self.judge(row, model, effort, repair=True)
+
+    def judge(self, row, model, effort, *, repair=False):
+        with self.stage("judge", model=model, effort=effort, repair=repair):
             judgment = self.client.judge_state(
                 self.state, self.brief, row, self.usable, model=model, effort=effort
             )
@@ -465,9 +498,13 @@ def run_pipeline(
     path = Path(db_path)
     dest = Path(output_json).resolve()
     markdown = Path(output_json).with_suffix(".md")
+    html = Path(output_json).with_suffix(".html")
     if markdown.resolve() == dest:
         raise ValueError("JSON and Markdown output paths must differ")
-    if {dest, markdown.resolve()} & {
+    outputs = {dest, markdown.resolve(), html.resolve()}
+    if len(outputs) != 3:
+        raise ValueError("HTML output must differ from JSON and Markdown")
+    if outputs & {
         path.resolve(),
         Path(str(path.resolve()) + "-wal"),
         Path(str(path.resolve()) + "-shm"),
@@ -569,9 +606,11 @@ def run_pipeline(
                 round(time.monotonic() - wall_start, 3), round(sum(durations), 3)
             )
             db.conn.close()
-            summary = summarize_db(path, key)
+            bundles = {}
+            summary = summarize_db(path, key, bundles=bundles)
             export_json(summary, output_json)
             export_markdown(summary, markdown)
+            export_html(summary, html, bundles=bundles)
             print(format_report(summary))
         return summary
 

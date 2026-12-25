@@ -15,6 +15,8 @@ class StateSourceRoute:
     mode: str
     known_procedure_notes: str
     encoding: str | None
+    instructions: str = ""
+    procedure_id: str | None = None
 
 
 @cache
@@ -34,6 +36,8 @@ def load_routes():
             item["retrieval"]["mode"],
             item["known_procedure_notes"],
             item["normalization"]["encoding"],
+            item["discovery"].get("instructions") or "",
+            item["retrieval"].get("procedure_id"),
         )
     return routes
 
@@ -61,4 +65,12 @@ def is_lexis_gated(route, url):
     return (
         route.mode == "interactive_browser"
         or urlsplit(url).hostname == "advance.lexis.com"
+    )
+
+
+def is_gated_portal(route, url):
+    return (
+        is_lexis_gated(route, url)
+        or route.procedure_id == "new_mexico_qweri"
+        or urlsplit(url).hostname == "nmonesource.com"
     )

@@ -177,3 +177,16 @@ class CodexCalls(unittest.TestCase):
             )
             self.assertEqual(args[-1], load_routes()["PA"].official_domains)
             self.assertEqual(args[1]["rejected_urls"], ["httpshttps://example.org"])
+
+    def test_empty_absence_quote_and_flagged_model(self):
+        client = CodexClient()
+        with patch.object(client, "_call") as call:
+            client.distill_state(
+                "AK", wiretapping(), [], model="gpt-6.3-astra", effort="medium"
+            )
+        instruction = call.call_args.args[0]
+        self.assertIn(
+            'not_in_section or not_addressed, leave verbatim_quote as an empty string ""',
+            instruction,
+        )
+        self.assertEqual(call.call_args.args[-2:], ("gpt-6.3-astra", "medium"))

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@@topic@@ | State statute survey</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172f38;--line:#d2d9d7;--accent:#00695f;--paper:#fcfbf7}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1150px,92%);margin:auto;padding:26px 0 80px}
+header,.bar,nav,.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{border-bottom:3px solid var(--ink);padding-bottom:15px;font-size:14px}
+.label,th{letter-spacing:.1em;text-transform:uppercase;font-size:12px;font-weight:700}
+a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}
+nav a{text-decoration:none;font-weight:600}
+nav a:hover{text-decoration:underline}
+h1,h2,.count{font:normal clamp(36px,5vw,62px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:0}
+h2{font-size:32px}
+h3{margin:26px 0 8px;border-top:1px solid var(--line);padding-top:18px}
+p{margin:8px 0}
+.intro{padding:30px 0 22px}
+.intro>div:first-child{max-width:min(800px,100%)}
+.intro p,blockquote,pre{font:19px/1.52 Georgia,serif}
+.count{color:var(--accent);font-size:44px}
+section{border-top:1px solid var(--line);padding:26px 0;scroll-margin:12px}
+small,summary,.muted{color:#475e67;font-size:14px}
+button,input,select{color:inherit;background:white;border:1px solid #a8b7b9;border-radius:5px;font:inherit;padding:8px 11px;max-width:100%}
+button,select,summary,[data-state],tbody tr[data-code]{cursor:pointer}
+button:hover,button[aria-pressed=true],tr[data-code]:hover{background:#e4efec}
+:focus-visible{outline:3px solid #b45e00;outline-offset:2px}
+.atlas{display:grid;grid-template-columns: minmax(240px,1fr) 1.85fr;align-items:center;gap:6%}
+select#column{width:100%;margin:8px 0;font-weight:600}
+svg{width:100%;max-height:390px;overflow:visible}
+rect{fill:var(--tile,#e7ebea)}
+g:hover rect,g:focus rect{stroke:var(--ink);stroke-width:2}
+text{font:600 14px system-ui;fill:var(--ink);text-anchor:middle}
+#legend{margin-top:18px}
+#legend button{display:flex;align-items:center;width:100%;gap:10px;background-color:transparent;border:1px solid transparent;border-bottom-color:var(--line);border-radius:0}
+#legend button:hover,#legend button[aria-pressed=true]{border-color:var(--accent);background:#edf4ef}
+#legend b{margin-left:auto}
+i{width:17px;height:17px;border-radius:3px;background:var(--tile);border:1px solid #0002}
+.controls,#queue{margin:16px 0;display:flex;gap:9px;flex-wrap:wrap;font-size:14px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{padding:13px 10px;border-bottom:1px solid var(--line);vertical-align:top;min-width:115px}
+th{background:#eef1ef;white-space:nowrap}
+th button,td button{padding:0;border:none;background:none;letter-spacing:inherit;text-transform:inherit;font-weight:600;text-align:left}
+td button{color:var(--accent)}
+td span,h3 span{background:var(--tile,#e4efec);border-radius:4px;padding:3px 7px;display:inline-block;font:500 14px system-ui}
+dialog{width:min(650px,100%);max-width:100%;height:100%;max-height:100%;margin:0 0 0 auto;padding:0 clamp(18px,4vw,42px) 44px;background:var(--paper);border:none;color:inherit;overflow-wrap:anywhere}
+dialog::backdrop{background:#0a232c88}
+body:has(dialog[open]){overflow:hidden}
+dialog .bar{position:sticky;top:0;background:var(--paper);padding:16px 0;border-bottom:1px solid var(--line);margin-bottom:22px}
+dialog h2{margin-bottom:12px;font-size:40px}
+blockquote{border-left:3px solid var(--accent);margin:14px 0;padding-left:18px}
+mark{background:#ffe4a2;color:#212623}
+pre{white-space:pre-wrap;font-size:17px}
+#changes td{white-space:pre-line}
+@media(max-width:720px){.atlas{display:flex;flex-direction:column;gap:18px}.atlas>div{width:100%}.count{font-size:32px}.intro{padding-top:18px}header{font-size:13px}.controls>*{flex:auto}}
+</style>
+</head>
+<body>
+<main>
+<header><strong class="label">State statute survey</strong><nav><a href="#map">Map</a><a href="#matrix">Matrix</a><a href="#pending">Queue</a><a href="#compare">Compare</a></nav></header>
+<div class="intro bar"><div><h1>@@topic@@</h1><p>@@scope@@</p>
+<small>Official codified state statutes only. No case-law checking.</small>
+<details><summary>Research prompt</summary>@@prompt@@</details></div>
+<div><div class="count">@@count@@</div><strong class="label">States found</strong></div></div>
+<section id="map" class="atlas">
+<div><label class="label" for="column">Map by column</label><select id="column"></select>
+<div id="question"></div><div id="legend"></div>
+<p class="muted">Select a value to filter the matrix or a state to read its evidence.</p></div>
+<svg viewBox="0 0 600 328" aria-label="State results">@@tiles@@</svg>
+</section>
+<section id="matrix"><div class="bar"><h2>Comparative matrix</h2><output id="matched"></output></div>
+<div class="controls"><input id="search" type="search" placeholder="State, citation or finding" aria-label="Search results">
+<select id="bucket" aria-label="Bucket"></select><select id="status" aria-label="Status"></select><button id="reset">Reset filters</button></div>
+<div class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="results"></tbody></table></div></section>
+<section id="pending"><h2>Gated / Pending Queue</h2><div id="queue"></div></section>
+<section id="compare"><div class="bar"><h2>Compare exports</h2><input id="file" type="file" accept=".json" aria-label="Choose comparison export"></div>
+<p id="message" role="status">Choose a second summary JSON to see what changed.</p>
+<div class="scroll"><table id="changes" hidden><thead><tr><th>State</th><th>Status</th><th>Citation</th><th>Column changes</th></tr></thead><tbody></tbody></table></div></section>
+</main>
+<dialog aria-label="Statutory Proof Drawer"><div class="bar"><strong class="label">Statutory proof</strong><button id="close">Close ×</button></div><article></article></dialog>
+@@proofs@@
+<script id="payload" type="application/json">@@data@@</script>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const {names,rows,columns,compare} = JSON.parse($("#payload").textContent);
+const codes = Object.keys(rows);
+const label = value => (value || "").replaceAll("_"," ");
+const pending = row => !["found","confirmed_absence"].includes(row.status);
+const column = $("#column"), bucket = $("#bucket"), statusFilter = $("#status"), search = $("#search");
+const palette = ["#89c2e5","#f5c16e","#b9a6db","#74cbb9","#eda8ba","#e8df89","#a4d2df","#d8b59a"];
+const queueColor = "#cdd4d5";
+function add(parent,tag,content=""){
+  const node = document.createElement(tag);
+  node.textContent = content;
+  parent.append(node);
+  return node;
+}
+function button(parent,title,action){
+  const node = add(parent,"button",title);
+  node.onclick = action;
+  return node;
+}
+function show(code){
+  const drawer = $("dialog"), article = $("article");
+  article.replaceChildren();
+  const proof = $("#proof-"+code);
+  if(proof) article.append(proof.content.cloneNode(true));
+  else {add(article,"h2",names[code]);add(article,"p","Outside this export.");}
+  drawer.showModal();
+  drawer.scrollTop = 0;
+}
+$("#close").onclick = () => $("dialog").close();
+$("dialog").onclick = e => {if(e.clientX < e.currentTarget.getBoundingClientRect().left) e.currentTarget.close()};
+for(const c of columns) column.add(new Option(label(c.name),c.name));
+statusFilter.add(new Option("All statuses",""));
+for(const s of new Set(codes.map(k=>rows[k].status))) statusFilter.add(new Option(label(s),s));
+const waiting = codes.filter(k=>pending(rows[k]));
+for(const k of waiting) button($("#queue"),names[k]+" · "+label(rows[k].status),()=>show(k));
+if(!waiting.length) $("#queue").textContent = "No states pending.";
+const value = (r,key=column.value) => r.status==="found" ? r.values[key] : undefined;
+function color(key,v){
+  const allowed = columns.find(c=>c.name===key)?.allowed_values || [];
+  const list = [...new Set([...allowed,...codes.map(k=>value(rows[k],key)).filter(Boolean)])];
+  return palette[list.indexOf(v)%palette.length];
+}
+const fields = ["State","Status","Citation",...columns.map(c=>label(c.name))];
+let sort = 0, direction = 1;
+function cells(code){
+  const r = rows[code];
+  return [names[code],label(r.status),r.citation,...columns.map(c=>value(r,c.name)||"")];
+}
+function draw(){
+  const query = search.value.trim().toLowerCase();
+  const visible = codes.filter(k=>{
+    const r = rows[k];
+    return (!statusFilter.value || statusFilter.value===r.status) &&
+      (!bucket.value || (bucket.value===":queue" ? pending(r) : bucket.value===value(r))) &&
+      [k,...cells(k),r.search].join(" ").toLowerCase().includes(query);
+  });
+  visible.sort((a,b)=>direction*cells(a)[sort].localeCompare(cells(b)[sort],"en",{numeric:true}));
+  $("#matched").textContent = visible.length+" of "+codes.length+" states";
+  $("#head").replaceChildren();
+  fields.forEach((field,i)=>{
+    const th = add($("#head"),"th");
+    if(i===sort) th.setAttribute("aria-sort",direction===1?"ascending":"descending");
+    button(th,field+(i===sort?(direction===1?" ↑":" ↓"):""),()=>{
+      direction = i===sort ? -direction : 1; sort=i; draw();
+      $("#head").children[i].firstChild.focus();
+    });
+  });
+  $("#results").replaceChildren();
+  for(const k of visible){
+    const tr = add($("#results"),"tr");
+    tr.dataset.code = k;
+    tr.onclick = ()=>show(k);
+    cells(k).forEach((v,i)=>{
+      const td = add(tr,"td");
+      if(!i) add(td,"button",v);
+      else if(i<3 || !v) td.textContent = v || "–";
+      else {
+        const badge = add(td,"span",label(v));
+        badge.style.setProperty("--tile",color(columns[i-3].name,v));
+      }
+    });
+  }
+  for(const tile of document.querySelectorAll("g[data-state]")){
+    const k = tile.dataset.state;
+    tile.style.opacity = codes.includes(k) && !visible.includes(k) ? ".38" : "1";
+  }
+  for(const b of document.querySelectorAll("#legend button")) b.setAttribute("aria-pressed",b.value===bucket.value);
+}
+function mapColumn(){
+  const key = column.value;
+  $("#question").textContent = columns.find(c=>c.name===key)?.question || "";
+  bucket.replaceChildren(new Option("All values",""));
+  $("#legend").replaceChildren();
+  const counts = new Map();
+  for(const tile of document.querySelectorAll("g[data-state]")){
+    const k = tile.dataset.state, r = rows[k];
+    const v = r && value(r);
+    const title = names[k]+" · "+(r ? label(v||r.status) : "Outside this export");
+    tile.querySelector("title").textContent = title;
+    tile.setAttribute("aria-label",title);
+    tile.onclick = ()=>show(k);
+    tile.onkeydown = e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();show(k)}};
+    if(!r) continue;
+    const group = pending(r)?":queue":v;
+    if(group) counts.set(group,(counts.get(group)||0)+1);
+    tile.style.setProperty("--tile",pending(r)?queueColor:v?color(key,v):"#fff");
+  }
+  for(const [v,count] of counts){
+    const title = v===":queue"?"Gated / pending":label(v);
+    bucket.add(new Option(title,v));
+    const b = button($("#legend"),title,()=>{bucket.value=bucket.value===v?"":v;draw()});
+    b.value = v;
+    const icon = document.createElement("i");
+    icon.style.setProperty("--tile",v===":queue"?queueColor:color(key,v));
+    b.prepend(icon);add(b,"b",count);
+  }
+  draw();
+}
+column.onchange = mapColumn;
+search.oninput = bucket.onchange = statusFilter.onchange = draw;
+$("#reset").onclick = ()=>{search.value=bucket.value=statusFilter.value="";draw()};
+mapColumn();
+function differences(other){
+  const body = $("#changes tbody");
+  body.replaceChildren();
+  const diff = (a,b)=>a===b?"":(a||"–")+" → "+(b||"–");
+  for(const k of Object.keys(names)){
+    const a = rows[k], b = other[k];
+    const statusChange = diff(a?.status,b?.status), citation = diff(a?.citation,b?.citation);
+    const values = [];
+    for(const key of new Set([...Object.keys(a?.values||{}),...Object.keys(b?.values||{})])){
+      const change = diff(a?.values[key],b?.values[key]);
+      if(change) values.push(label(key)+": "+label(change));
+    }
+    if(!statusChange && !citation && !values.length) continue;
+    const tr = add(body,"tr");
+    for(const text of [names[k],label(statusChange),citation,values.join("\n")]) add(tr,"td",text||"–");
+  }
+  $("#changes").hidden = !body.children.length;
+  $("#message").textContent = body.children.length+" changed states · This report → comparison export";
+}
+if(compare) differences(compare);
+$("#file").onchange = async e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const other = JSON.parse(await file.text());
+    differences(Object.fromEntries(other.rows.map(r=>{
+      if(!Object.hasOwn(names,r.state)||typeof r.status!=="string") throw Error();
+      return [r.state,{status:r.status,citation:r.exact_citation||"",
+        values:Object.fromEntries((r.columns||[]).map(c=>[c.name,c.value]))}];
+    })));
+  }catch{
+    $("#changes").hidden=true;
+    $("#message").textContent="Could not read this file. Choose a survey summary JSON.";
+  }
+};
+</script>
+</body>
+</html>

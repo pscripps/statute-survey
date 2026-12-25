@@ -154,7 +154,7 @@ class Pipeline(unittest.TestCase):
                 start_of_act_url=route.entry_url,
             )
 
-        def distill(state, brief, snapshots, feedback):
+        def distill(state, brief, snapshots, feedback, **kwargs):
             url = snapshots[0]["final_url"]
             row = copy.deepcopy(self.row)
             row.update(start_of_act_url=url, operative_section_urls=[url])
@@ -505,7 +505,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
         self.client.distill_state.assert_called_once()
 
-    def test_judge_rejection_is_final(self):
+    def test_second_judge_rejection_is_final(self):
         """spec: Schema-locked distillation and blind judge #2"""
         for field, issue in [
             (
@@ -530,8 +530,8 @@ class Pipeline(unittest.TestCase):
             self.client.judge_state.reset_mock()
             self.client.judge_state.return_value = rejected
             self.assertEqual(self.execute(rerun=True)["counts"], {"failed_judge": 1})
-            self.client.judge_state.assert_called_once()
-            self.assertIsNone(self.client.distill_state.call_args.kwargs["feedback"])
+            self.assertEqual(self.client.judge_state.call_count, 2)
+            self.assertIn(issue, self.client.distill_state.call_args.kwargs["feedback"])
 
     def test_no_distill_without_evidence(self):
         """spec: Official-text snapshot capture and usability gate #3"""
@@ -599,7 +599,7 @@ class Pipeline(unittest.TestCase):
                     ["WA", "TX", "NY", "AL", "GA", "HI", "NJ", "NM", "CO", "WY"],
                     max_states=10,
                 )["counts"],
-                {"timeout": 9, "blocked_needs_browser": 1},
+                {"timeout": 8, "blocked_needs_browser": 2},
             )
             with self.assertRaisesRegex(ValueError, "cumulative"):
                 self.execute(["IL"], max_states=10)
@@ -1233,3 +1233,100 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(row["discover_search_count"], 2)
         self.assertEqual(row["completeness_search_count"], 1)
         self.assertEqual(row["completeness_calls"], 1)
+
+    def test_five_portals_skip_discovery(self):
+        states = ["AR", "GA", "MS", "TN", "NM"]
+        self.assertEqual(self.execute(states)["counts"], {"blocked_needs_browser": 5})
+        self.client.discover_state.assert_not_called()
+        self.http.assert_not_called()
+        self.browser.assert_not_called()
+        route = load_routes()["NM"]
+        self.browser.side_effect = None
+        self.browser.return_value = (
+            route.entry_url,
+            200,
+            "",
+            "Verify you are human",
+            "bot-block",
+        )
+        self.execute(["NM"], rerun=True, interactive_captcha=True)
+        self.browser.assert_called_once_with(route, route.entry_url, [], human=True)
+        self.client.discover_state.assert_not_called()
+
+    def test_flagged_repair_and_final_review(self):
+        issue = "Preserve the limits on the threat exception"
+        self.client.judge_state.side_effect = [
+            dict(JUDGE, overview_faithful=False, issues=[issue]),
+            JUDGE,
+        ]
+        repaired = dict(self.row, overview="All parties must consent.")
+        self.client.distill_state.side_effect = [self.row, repaired]
+        result = self.execute(flagged_judge_effort="medium")["rows"][0]
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(result["overview"], repaired["overview"])
+        for stage, initial in (("distill", runner.C.DEFAULT_DISTILL_MODEL),
+                               ("judge", runner.C.DEFAULT_JUDGE_MODEL)):
+            self.assertEqual(result[stage + "_calls"], 2)
+            self.assertEqual(result["models"][stage]["model"], initial)
+            self.assertEqual(
+                result["models"][stage + "_repair"],
+                {"model": "gpt-6.3-astra", "effort": "medium"},
+            )
+        for method in (self.client.distill_state, self.client.judge_state):
+            self.assertEqual(method.call_count, 2)
+            self.assertEqual(method.call_args.kwargs["model"], "gpt-6.3-astra")
+            self.assertEqual(method.call_args.kwargs["effort"], "medium")
+        self.assertIn(issue, self.client.distill_state.call_args.kwargs["feedback"])
+        self.client.check_statutory_completeness.assert_called_once()
+
+    def test_invalid_judge_repair_stops_before_review(self):
+        self.client.judge_state.return_value = dict(
+            JUDGE, quotes_support_claims=False, issues=["Wrong quote"]
+        )
+        self.client.distill_state.side_effect = [self.row, dict(self.row, columns=[])]
+        self.assertEqual(self.execute()["counts"], {"failed_validation": 1})
+        self.client.judge_state.assert_called_once()
+        self.assertEqual(self.client.distill_state.call_count, 2)
+
+    def test_repair_can_be_off_topic(self):
+        self.client.judge_state.side_effect = [
+            dict(JUDGE, citations_verified=False),
+            dict(JUDGE, on_topic=False),
+        ]
+        self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
+        self.assertEqual(self.client.distill_state.call_count, 2)
+
+    def test_html_collision_before_writes(self):
+        self.output = self.output.with_suffix(".html")
+        with self.assertRaisesRegex(ValueError, "HTML"):
+            self.execute()
+        self.assertFalse(self.db.exists())
+        self.output = self.output.with_suffix(".json")
+        self.db = self.output.with_suffix(".html")
+        with self.assertRaisesRegex(ValueError, "SQLite"):
+            self.execute()
+
+    def test_html_export_and_cli_evidence(self):
+        from statute_ops.render_html import main
+
+        self.execute(["WA", "NM"])
+        html = self.output.with_suffix(".html").read_text()
+        self.assertIn("RCW 9.73.030. <mark>" + QUOTE + "</mark> The fixture", html)
+        self.assertEqual(html.count("Full cleaned text"), 2)
+        self.assertIn("Captured ", html)
+        for flag, path in [
+            ("--db", self.db),
+            ("--snapshots-dir", self.root / "snapshots"),
+        ]:
+            other = self.root / "reader.html"
+            main(
+                [
+                    "--summary-json",
+                    str(self.output),
+                    "--output-html",
+                    str(other),
+                    flag,
+                    str(path),
+                ]
+            )
+            self.assertEqual(other.read_text(), html)

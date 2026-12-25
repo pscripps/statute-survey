@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 
 from . import constants as C
 from .deadline import bounded_timeout, pause_deadline
-from .sources import is_lexis_gated, is_official_url, load_routes
+from .sources import is_gated_portal, is_official_url, load_routes
 
 DASHES = str.maketrans({code: "-" for code in range(0x2010, 0x2015)})
 
@@ -95,7 +95,7 @@ def validate_snapshot_text(
     if not lower or re.search(r"enable javascript|loading(?:\.{3}|…)", lower):
         return False, "js-required"
     if not re.search(
-        r"§\s*\d|\b(?:section|sec\.|chapter|rcw|article)\s+\d|penal law|code of alabama|\((?:1|a)\)",
+        r"§\s*\d|\b(?:section|sec\.|chapter|rcw|article)\s+\d|\b\d+[a-z]*:\d+[a-z]*-\d+[a-z]*\b|penal law|code of alabama|\((?:1|a)\)",
         lower,
     ):
         return False, "js-required"
@@ -152,6 +152,58 @@ def amendment_markup(soup):
 
 def content_hash(text):
     return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
+
+# NXT sometimes exposes the end of a script as text. Match only known
+# statements, including the two optional helper functions before the comment end.
+_WRITE = r"""win\.document\.write\((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;"'])*?\);"""
+_POPUP = re.compile(
+    rf'(?:"\);\s*)?{_WRITE}(?:\s*{_WRITE})*'
+    r"(?:\s*\})?(?:\s*function\s+open(?:Object|NamedPopup)\([^)]*\)\s*\{[^{}]*\})*"
+    r"(?:\s*//\s*-->)?"
+)
+_ANNOTATIONS = {
+    "CO": (
+        re.compile(r"\bANNOTATION\b"),
+        # Older saved windows sometimes split a heading at the first hyphen.
+        re.compile(
+            r"(?<!\S)(?:\d+[A-Za-z]?-(?:\n\[…\]\n)?[\d.]+-\d+(?:\.\d+)*\.(?=\s|$)"
+            r"|(?:PART|ARTICLE)\s+\d+\b)"
+        ),
+    ),
+    "KS": (
+        re.compile(
+            r"\b(?:CASE ANNOTATIONS\b|Attorney General['’]s Opinions:|Law Review and Bar Journal References:)"
+        ),
+        re.compile(r"(?<!\S)\d+[a-z]?-[\da-z,]+\.(?=\s|$)"),
+    ),
+}
+_REFERENCE = re.compile(
+    r"(?:§+|\bsections?|\bK\.S\.A\.(?:\s+\d{4}\s+Supp\.)?"
+    r"|\bAttorney\s+General\s+Opinion\s+No\.)\s*$",
+    re.IGNORECASE,
+)
+
+
+def sanitize_text(text, state):
+    text = _POPUP.sub("", text.replace("\ufeff", ""))
+    if state not in _ANNOTATIONS:
+        return text
+    marker, heading = _ANNOTATIONS[state]
+    parts = []
+    start = 0
+    while note := marker.search(text, start):
+        parts.append(text[start:note.start()].rstrip())
+        for match in heading.finditer(text, note.end()):
+            # A citation in a note can wrap onto its own line.
+            if not _REFERENCE.search(text, note.end(), match.start()):
+                start = match.start()
+                if parts[-1]:
+                    parts.append("\n" if text[start - 1] in "\r\n" else " ")
+                break
+        else:
+            return "".join(parts)
+    return "".join(parts) + text[start:]
 
 
 def block_text(soup):
@@ -338,7 +390,7 @@ class SnapshotFetcher:
             for _ in range(6):
                 if not is_official_url(route.state, url):
                     raise RestrictedRedirect("Unofficial redirect")
-                if is_lexis_gated(route, url):
+                if is_gated_portal(route, url):
                     return httpx.Response(0, request=httpx.Request("GET", url))
                 with self._request_slot(url):
                     res = client.get(url)
@@ -376,9 +428,9 @@ class SnapshotFetcher:
                     not official
                     and (not human or request.request.frame == page.main_frame)
                 )
-                or (not human and is_lexis_gated(route, dest))
+                or (not human and is_gated_portal(route, dest))
             ):
-                gated_navigation |= is_lexis_gated(route, dest)
+                gated_navigation |= is_gated_portal(route, dest)
                 return request.abort()
             if official:
                 lock = self._host_lock(dest)
@@ -459,6 +511,7 @@ class SnapshotFetcher:
                 retried_navigation = True
                 page.wait_for_load_state("domcontentloaded")
                 continue
+            text = sanitize_text(text, route.state)
             ok, reason = validate_snapshot_text(
                 status, text, page.url, tokens, human=human
             )
@@ -510,6 +563,7 @@ class SnapshotFetcher:
     ):
         if not is_official_url(state, final):
             raise RestrictedRedirect("Unofficial capture destination")
+        text = sanitize_text(text, state)
         text, window = section_window(text, tokens)
         ok, why = validate_snapshot_text(status, text, final, tokens, human=human)
         if why not in {"unreachable", "bot-block", "lexis-captcha"} or (
@@ -569,7 +623,7 @@ class SnapshotFetcher:
         route = load_routes()[state]
         if not is_official_url(state, url):
             raise ValueError("Unofficial URL")
-        if is_lexis_gated(route, url):
+        if is_gated_portal(route, url):
             if self.interactive_captcha:
                 return self._human_capture(route, url, tokens)
             return self._save(
@@ -584,7 +638,7 @@ class SnapshotFetcher:
         else:
             mime = res.headers.get("content-type", "")
             final = str(res.url)
-            reason = "lexis-captcha" if is_lexis_gated(route, final) else None
+            reason = "lexis-captcha" if is_gated_portal(route, final) else None
             tier, title = "direct_http", ""
             if (
                 "application/pdf" in mime.lower()

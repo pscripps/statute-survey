@@ -13,7 +13,7 @@ State legislature websites break standard web scrapers and research agents in in
 3. **Schema-locked distillation:** Extracts structured column values, findings, and verbatim quotes strictly from the saved operative bundle (up to 5 official sections per state).
 4. **Evidence checks.** Python checks every cited section and range endpoint, each source URL and each quote. It rejects findings that admit the operative text is missing.
 5. **Statutory completeness.** By default, one bounded search call per validated state checks the state's official domains for missing companion sections in split chapters and repairs malformed discovery URLs. If the bundle grows, Python extracts and validates the row once more.
-6. **Blind review.** One judge sees the locked brief, statutory row and official text. A `found` row passed that review.
+6. **Blind review.** The judge sees the locked brief, statutory row and official text. Off-topic findings stop there. For other rejections, the flagged model makes one repair. Python validates the revision before a final blind review.
 
 ## Sample output
 
@@ -46,7 +46,17 @@ python -m statute_ops.runner \
   --visible-browser
 ```
 
-Every run writes both the JSON dataset (`survey_output.json`) and a companion Markdown summary (`survey_output.md`) with hyperlinked official citations, per-state timing, and a grouped triage queue (separating `blocked_needs_browser`, `site_unreachable` transitory outages, `failed_validation`, `failed_judge`, and `unusable_source`).
+Open `survey_output.html` locally to filter the map and matrix, inspect highlighted quotes and compare another JSON export. The reader includes the full cleaned captures, so keep it with the private run files.
+
+To rebuild it from a saved export, run:
+
+```sh
+python -m statute_ops.render_html --summary-json survey_output.json --output-html report.html --db run.db --compare-json refresh.json
+```
+
+Omit `--compare-json` to choose the comparison later. For exports with snapshot IDs, `--snapshots-dir` can replace `--db`. With neither source, the reader shows the exported quotes without surrounding text.
+
+Every run also writes the JSON dataset (`survey_output.json`) and a companion Markdown summary (`survey_output.md`) with hyperlinked official citations, per-state timing, and a grouped triage queue (separating `blocked_needs_browser`, `site_unreachable` transitory outages, `failed_validation`, `failed_judge`, and `unusable_source`).
 
 ## Rechecking states
 
@@ -56,7 +66,7 @@ Use the same database and brief to resume. The runner skips completed states and
 - `--refresh` revisits known official URLs. It takes precedence over `--rerun`. When normalized text, destinations and brief match an approved row, Python reuses the answer without model calls. If the prior run skipped completeness, a default refresh performs it. A failed refresh retains the old evidence and marks it `stale_unreachable`.
 - `--skip-completeness` skips only the companion search. New findings still require validation and blind review.
 - `--judge-model` overrides `STATUTE_OPS_JUDGE_MODEL` (default `gpt-6-luna`). `--flagged-judge-model` overrides `STATUTE_OPS_FLAGGED_JUDGE_MODEL` (default `gpt-6.3-astra`). `--flagged-judge-effort` defaults to `low`. The flagged judge reviews rows when the search adds sections or a core value is `mixed`, `other` or `not_in_section`. The baseline judge reviews all other rows.
-- `--interactive-captcha` requires explicit operator approval. The operator handles challenges. Unattended runs stop at CAPTCHA gates.
+- `--interactive-captcha` requires explicit operator approval. The operator handles challenges. Unattended runs put AR, GA, MS, TN and NM in the browser queue without discovery.
 
 The report separates wall-clock seconds from the sum of state durations for the latest invocation. Rows can include earlier checkpoints. Each row includes the cache status and retry class.
 

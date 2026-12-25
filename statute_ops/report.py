@@ -7,12 +7,12 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
-from .db import read_result, snapshots_intact
+from .db import read_result, verified_bundle
 from .intake import ResearchBrief
 from .validate import compute_schema_drift_warnings
 
 
-def summarize_db(db_path, brief=None):
+def summarize_db(db_path, brief=None, *, bundles=None):
     with closing(
         sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
     ) as db:
@@ -37,8 +37,12 @@ def summarize_db(db_path, brief=None):
         ):
             result = read_result(data)
             result.pop("_completeness_done", None)
-            if status == "found" and not snapshots_intact(db, state, run, result):
-                continue
+            if status == "found":
+                bundle = verified_bundle(db, state, run, result)
+                if not bundle:
+                    continue
+                if bundles is not None:
+                    bundles[state] = bundle
             result.setdefault("retry_class", "none")
             result.setdefault("cache_status", "unknown")
             rows.append(dict(**result, state=state, status=status))
@@ -173,3 +177,9 @@ def export_json(summary, path):
 
 def export_markdown(summary, path):
     _write_report(format_markdown_report(summary), path)
+
+
+def export_html(summary, path, **options):
+    from .render_html import render_html
+
+    _write_report(render_html(summary, **options), path)

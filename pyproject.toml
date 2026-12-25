@@ -32,3 +32,6 @@ include = ["statute_ops*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.setuptools.package-data]
+statute_ops = ["reader.html"]
