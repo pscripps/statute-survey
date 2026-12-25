@@ -23,6 +23,13 @@ Run a multi-state statutory survey through `statute_ops.runner` instead of ad-ho
 - Broad common-law subjects not anchored to discrete statutes (for example, negligence).
 - Case-law research, legal opinions, or enforceability calls.
 
+## Intake modes
+
+- **Default** Use official codified statutes as evidence. For each validated state, make one bounded external search call to find split chapters and flag preliminary case-law issues or other open questions. Capture any additional statutory evidence from official sources. Report flags separately from statutory findings.
+- **`--fast-unchecked`** Use statutes only. Skip the external check and stamp every row `unchecked`.
+
+Lexis PAW portals and New Mexico’s `nmonesource.com` remain official sources when automated access is blocked. Use a browser or Skydive to reach the text. Leave any CAPTCHA to the operator.
+
 ## Workflow
 
 1. **Lock the brief:** Confirm topic, `conduct_scope`, `exclusions`, `universality` (`universal` or `patchwork`), and the closed column schema (`name`, `question`, `allowed_values`) with the user. Write a JSON brief matching `ResearchBrief` in `statute_ops/intake.py`, or use `--topic-preset wiretapping`.

@@ -313,6 +313,28 @@ class Snapshots(unittest.TestCase):
             self.assertEqual(result[3], statute)
             self.assertEqual(human.call_count, 2)
 
+    def test_lexis_challenge_remaining_after_confirmation(self):
+        route = load_routes()["TN"]
+        with (
+            patch("statute_ops.snapshot.sync_playwright") as playwright,
+            patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
+            patch("builtins.input", return_value=""),
+        ):
+            launch = playwright.return_value.__enter__.return_value.chromium.launch
+            page = launch.return_value.new_page.return_value
+            page.url = route.entry_url
+            page.goto.return_value.status = 200
+            for text, barrier in [
+                ("Verify you are human", "lexis-captcha"),
+                ("Cloudflare access denied", "bot-block"),
+            ]:
+                page.evaluate.return_value = (text, "")
+                result = SnapshotFetcher._browser(
+                    self.fetcher, route, page.url, ["39-13-601"], human=True
+                )
+                self.assertEqual(result[-1], barrier)
+                page.locator.assert_not_called()
+
     def test_visible_chrome_stops_on_challenge_without_input(self):
         self.fetcher.visible_browser = True
         with (
@@ -380,9 +402,9 @@ class Snapshots(unittest.TestCase):
         self.http.return_value = response(url, 200, body, "text/html")
         snap = self.fetcher.fetch("CO", url, [*tokens, "18-9-399"])
         self.assertTrue(snap["windowed"])
+        self.assertEqual(len(snap["cleaned_text"]), MAX_SECTION_TEXT_CHARS)
         self.assertEqual(snap["matched_tokens"], tokens)
         self.assertEqual(snap["missing_tokens"], ["18-9-399"])
-        self.assertLessEqual(len(snap["cleaned_text"]), MAX_SECTION_TEXT_CHARS)
         for token in tokens:
             self.assertIn("\n" + token + ". (1) A person", snap["cleaned_text"])
         saved = json.loads(next(self.root.rglob("*.json")).read_text())

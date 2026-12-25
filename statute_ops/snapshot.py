@@ -36,7 +36,7 @@ def search_lexis_section(page, state, tokens):
         return False
     target = match.group()
     box = page.locator(
-        ':is(input[placeholder*="Enter search terms" i], input[aria-label*="search" i], input[type="search"], input[type="text"]):visible'
+        ':is(input[placeholder*="Enter search terms" i], input[aria-label*="search" i], input[type="search"]):visible'
     ).first
     if not box.is_visible():
         return False
@@ -189,6 +189,21 @@ def block_text(soup):
     )
 
 
+def is_windowed(snapshot):
+    # Legacy single slices can reach the cap without a separator.
+    text = snapshot["cleaned_text"]
+    return (
+        snapshot.get("windowed")
+        or "[…]" in text
+        or len(text) >= C.MAX_SECTION_TEXT_CHARS
+    )
+
+
+def heading_patterns(pattern):
+    marker = r"(?:\bsection\b|\bsec\.|§+)\s*"
+    return rf"^[^\S\n]*(?:{marker}|RCW\s+)?{pattern}", marker + pattern
+
+
 def section_window(text, tokens):
     limit = C.MAX_SECTION_TEXT_CHARS
     windowed = len(text) > limit
@@ -205,11 +220,8 @@ def section_window(text, tokens):
             continue
         # Prefer line headings over later inline cross-references. Some PDF
         # extractors preserve a section marker but lose the preceding break.
-        marker = r"(?:\bsection\b|\bsec\.|§+)\s*"
-        for prefix in (rf"^[^\S\n]*(?:{marker})?", marker):
-            for match in re.finditer(
-                prefix + pattern, normalized, re.IGNORECASE | re.MULTILINE
-            ):
+        for heading in heading_patterns(pattern):
+            for match in re.finditer(heading, normalized, re.IGNORECASE | re.MULTILINE):
                 matches[token] = match.start()
             if token in matches:
                 break
@@ -235,7 +247,12 @@ def section_window(text, tokens):
                 left, right = intervals.pop()
                 start, stop = left, max(right, stop)
             intervals.append((start, stop))
-        if intervals:
+        # A single slice has no separator. Fill the cap so reruns can
+        # recognize it even when several neighboring headings coalesced.
+        if len(intervals) == 1:
+            start = min(intervals[0][0], len(text) - limit)
+            text = text[start : start + limit]
+        elif intervals:
             text = separator.join(text[a:b] for a, b in intervals)
         text = text[:limit]
     return text, {
@@ -450,6 +467,8 @@ class SnapshotFetcher:
                 prompt()
                 deadline = time.monotonic() + 12
                 continue
+            if reason in {"lexis-captcha", "bot-block"}:
+                return page.url, status, page.title(), text, reason
             if (
                 human
                 and not ok
@@ -461,8 +480,6 @@ class SnapshotFetcher:
                     document_prompt_available = True
                     deadline = time.monotonic() + 12
                     continue
-            if reason in {"lexis-captcha", "bot-block"}:
-                return page.url, status, page.title(), text, reason
             if markup and amendment_markup(BeautifulSoup(markup, "html.parser")):
                 return (
                     page.url,

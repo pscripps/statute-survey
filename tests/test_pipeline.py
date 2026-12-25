@@ -775,6 +775,107 @@ class Pipeline(unittest.TestCase):
         self.client.judge_state.assert_not_called()
         self.client.completeness_and_uncertainty_check.assert_not_called()
 
+    def test_abbreviated_hyphen_endpoints(self):
+        route = load_routes()["WA"]
+        for citation in ("§§ 18-9-301 to -305", "18-9-301, -305"):
+            row = dict(self.row, exact_citation=citation)
+            snap = self.snaps[0]
+            snap["cleaned_text"] = BODY + " § 18-9-301. A fine of $305 applies."
+            self.assertIn(
+                "Citation section missing from saved text",
+                validate_row(row, self.brief, route, self.snaps),
+            )
+            snap["cleaned_text"] += " § 18-9-305."
+            self.assertEqual(validate_row(row, self.brief, route, self.snaps), [])
+
+    def test_omitted_operative_prose(self):
+        for phrase in (
+            "The snapshot omits the operative text.",
+            "The operative section was not captured.",
+            "The provision is missing from the saved snapshot.",
+            "The capture did not include the relevant section.",
+        ):
+            with self.subTest(phrase=phrase):
+                self.row["columns"][0]["finding"] = phrase
+                self.assertIn(
+                    "consent: operative text absent",
+                    validate_row(self.row, self.brief, load_routes()["WA"], self.snaps),
+                )
+
+    def windowed_run(self):
+        body = (
+            "<p>§ " + BODY[4:] + " See also 9.73.099.</p><p>" + "tail " * 200 + "</p>"
+        )
+        self.http.side_effect = lambda route, url: response(
+            url, 200, body if url == URL else self.snaps[1]["cleaned_text"], "text/html"
+        )
+        self.enterContext(patch.object(runner.C, "MAX_SECTION_TEXT_CHARS", 400))
+        return self.execute()["rows"][0]
+
+    def test_rerun_rejects_cross_reference_in_single_window(self):
+        self.client.discover_state.return_value["expected_cite_tokens"].append(
+            "9.73.099"
+        )
+        first = self.windowed_run()
+        self.assertEqual(first["status"], "found")
+        paths = list(self.root.rglob("snapshots/WA/*.json"))
+        before = [path.read_bytes() for path in paths]
+        self.row["exact_citation"] += ", 9.73.099"
+        result = self.execute(rerun=True)["rows"][0]
+        self.assertEqual(result["cache_status"], "reused_disk")
+        self.assertEqual(result["status"], "failed_validation")
+        self.assertIn("Cited section missing from captured window", result["issues"])
+        self.assertEqual(result["snapshot_ids"], first["snapshot_ids"])
+        self.assertEqual([path.read_bytes() for path in paths], before)
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_legacy_window_marker_and_separate_coverage(self):
+        self.snaps[0]["cleaned_text"] = (
+            "§ " + BODY[4:] + " See 9.73.099.\n[…]\nOther text"
+        )
+        self.row["exact_citation"] += ", 9.73.099"
+        route = load_routes()["WA"]
+        self.assertIn(
+            "Cited section missing from captured window",
+            validate_row(self.row, self.brief, route, self.snaps),
+        )
+        self.snaps[1]["cleaned_text"] += " § 9.73.099."
+        self.assertEqual(validate_row(self.row, self.brief, route, self.snaps), [])
+
+    def test_existing_window_completeness_gap(self):
+        # The new target was not among the hints used to slice the document.
+        self.client.completeness_and_uncertainty_check.return_value.update(
+            official_urls=[URL], expected_cite_tokens=["9.73.099", "9.73.060"]
+        )
+        row = self.windowed_run()
+        self.assertEqual(row["settled_status"], "scope_gap")
+        (flag,) = row["open_question_flags"]
+        self.assertEqual(flag["source_url"], URL)
+        self.assertIn("9.73.099", flag["summary"])
+        self.assertNotIn("9.73.060", flag["summary"])
+        self.assertEqual(self.http.call_count, 2)
+        self.assertNotIn(flag["summary"], str(self.client.judge_state.call_args))
+
+    def test_unattended_gated_refresh_retains_evidence(self):
+        entry = load_routes()["GA"].entry_url
+        self.row["operative_section_urls"] = [entry]
+        for col in self.row["columns"]:
+            col["source_url"] = entry
+        self.browser.side_effect = None
+        self.browser.return_value = (
+            entry,
+            200,
+            "Fixture",
+            BODY + " RCW 9.73.060. " + DAMAGES,
+        )
+        first = self.execute(["GA"], interactive_captcha=True)["rows"][0]
+        self.assertEqual(first["status"], "found")
+        stale = self.execute(["GA"], refresh=True)["rows"][0]
+        self.assertEqual(stale["status"], "blocked_needs_browser")
+        self.assertEqual(stale["cache_status"], "stale_unreachable")
+        self.assertEqual(stale["snapshot_ids"], first["snapshot_ids"])
+        self.browser.assert_called_once()
+
     def test_companion_repair_and_external_flags(self):
         typo = "https" + REMEDY
         self.client.discover_state.return_value["official_urls"] = [URL, typo]

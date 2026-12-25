@@ -27,7 +27,7 @@ from .snapshot import (
     section_patterns,
 )
 from .sources import is_lexis_gated, is_official_url, load_routes
-from .validate import validate_row
+from .validate import citation_tokens, uncovered_sections, validate_row
 
 
 def wiretapping():
@@ -303,6 +303,8 @@ class StateWork:
         )
         self.prior = old
         if old:
+            if self.refresh:
+                self.meta["cache_status"] = "refreshing"
             self.rejected = self.db.rejected_urls(self.state, self.legacy_key)
         if old and not self.refresh:
             self.usable = old
@@ -317,7 +319,6 @@ class StateWork:
         )
         if not self.refresh:
             return None
-        self.meta["cache_status"] = "refreshing"
         hints = self.db.hints(self.state, self.legacy_key)
         same = bool(previous)
         for prior in old:
@@ -377,7 +378,7 @@ class StateWork:
                 self.state, self.brief, self.route, row, self.rejected
             )
         self.db.attempt(self.state, "completeness_result", check)
-        flags = check["open_question_flags"]
+        flags = list(check["open_question_flags"])
         status = check["settled_status"]
         for flag in flags:
             source = urlsplit(flag["source_url"])
@@ -395,8 +396,10 @@ class StateWork:
             status = "unclear_from_text"
         self.meta.update(settled_status=status, open_question_flags=flags)
         size = len(self.usable)
+        existing_url = None
         for url in dict.fromkeys(check["official_urls"]):
             if any(url in (s["requested_url"], s["final_url"]) for s in self.usable):
+                existing_url = existing_url or url
                 continue
             if (
                 not is_official_url(self.state, url)
@@ -411,6 +414,25 @@ class StateWork:
                 "settled_status"
             ] == "settled":
                 self.meta["settled_status"] = "scope_gap"
+        if existing_url:
+            evidence = " ".join(s["cleaned_text"] for s in self.usable)
+            expected = {
+                token
+                for hint in check["expected_cite_tokens"]
+                for token in citation_tokens(hint, evidence)
+            }
+            missing = uncovered_sections(expected, self.usable)
+            if missing:
+                if self.meta["settled_status"] == "settled":
+                    self.meta["settled_status"] = "scope_gap"
+                flags.append(
+                    {
+                        "kind": "scope_gap",
+                        "summary": "Sections missing from captured text: "
+                        + ", ".join(sorted(missing)),
+                        "source_url": existing_url,
+                    }
+                )
         return len(self.usable) > size
 
     def process(self):

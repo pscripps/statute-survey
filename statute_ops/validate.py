@@ -1,6 +1,7 @@
 import re
 
 from . import constants as C
+from .snapshot import DASHES, heading_patterns, is_windowed
 from .sources import is_official_url
 
 QUOTE_TRANSLATION = str.maketrans("‘’“”\u00a0‐‑‒–", "''\"\" ----", "\u200b")
@@ -25,8 +26,8 @@ def citation_tokens(citation, evidence=""):
     citation = re.sub(r"\(\s*(?:[a-zA-Z0-9]+|\d{4}[-/]\d{2,4})\s*\)", "", citation)
     # In a dotted range the separator can also be an ASCII hyphen.
     citation = re.sub(r"(\d+\.\d+(?:\.\d+)*?)-(?=\d+\.\d+)", r"\1 through ", citation)
-    previous = ""
     for part in citation.split(";"):
+        previous = ""
         part = re.sub(
             r"\b(?:tit(?:le)?\.?|ch(?:apter)?\.?|laws)\s+\d+[A-Za-z]*",
             "",
@@ -46,7 +47,9 @@ def citation_tokens(citation, evidence=""):
                 token.isdigit()
                 and "-" in previous
                 and re.search(
-                    r"(?:through|to)\s*$", part[: match.start()], re.IGNORECASE
+                    r"(?:\bthrough|\bto|-)\s*$",
+                    part[: match.start()],
+                    re.IGNORECASE,
                 )
             ):
                 token = previous.rsplit("-", 1)[0] + "-" + token
@@ -54,16 +57,51 @@ def citation_tokens(citation, evidence=""):
             yield token.casefold()
 
 
-def section_present(token, text):
+def section_present(token, text, *, heading=False):
     variants = {token}
     if "/" in token or (":" in token and "-" not in token.split(":")[0]):
         variants.add(re.split(r"[:/]", token)[-1])
-    return any(
-        re.search(
-            r"(?<![\w.\-:/])" + re.escape(v) + r"(?!\w|[.\-:/]\d)", text, re.IGNORECASE
-        )
-        for v in variants
-    )
+    for variant in variants:
+        pattern = r"(?<![\w.\-:/])" + re.escape(variant) + r"(?!\w|[.\-:/]\d)"
+        patterns = heading_patterns(pattern) if heading else (pattern,)
+        if any(re.search(p, text, re.IGNORECASE | re.MULTILINE) for p in patterns):
+            return True
+    return False
+
+
+def uncovered_sections(tokens, snapshots):
+    remaining = set(tokens)
+    for snap in snapshots:
+        if not remaining:
+            break
+        text = snap["cleaned_text"].translate(DASHES)
+        windowed = is_windowed(snap)
+        missed = {
+            token
+            for hint in snap.get("missing_tokens", [])
+            for token in citation_tokens(hint, text)
+        }
+        # Recheck the actual slice, including targets first named after capture.
+        # A cross-reference alone cannot establish coverage in a sliced title.
+        remaining -= {
+            token
+            for token in remaining - missed
+            if section_present(token, text, heading=windowed)
+        }
+    return remaining
+
+
+ABSENT_TEXT = re.compile(
+    r"\b(?:"
+    r"(?:not (?:included |present |available |captured )?in|absent from|missing from|omitted from) "
+    r"(?:the |this |saved |captured )*(?:snapshot|capture|excerpt)s?"
+    r"|(?:snapshot|capture|excerpt)s? (?:omit(?:s|ted)?|(?:did|does|do) not (?:include|capture|contain)) "
+    r"(?:the |any )?(?:operative |relevant |statutory |full )*(?:text|sections?|provisions?|language)"
+    r"|(?:text|sections?|provisions?|language) (?:is |are |was |were |has been |have been )?"
+    r"(?:omitted|absent|missing|unavailable|not (?:included|captured|provided))"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 def validate_row(row, brief, route, snapshots):
@@ -89,28 +127,14 @@ def validate_row(row, brief, route, snapshots):
     tokens = set(citation_tokens(row["exact_citation"], combined))
     if not tokens or not all(section_present(t, combined) for t in tokens):
         errors.append("Citation section missing from saved text")
-    missing, covered = set(), set()
-    for snap in snapshots:
-        if not snap["usability_ok"] or snap["final_url"] not in texts:
-            continue
-        if snap.get("windowed") or snap.get("missing_tokens"):
-            for hint in snap.get("missing_tokens", []):
-                missing.update(citation_tokens(hint, combined))
-            for hint in snap.get("matched_tokens", []):
-                covered.update(citation_tokens(hint, combined))
-        else:
-            covered.update(
-                t for t in tokens if section_present(t, normalize(snap["cleaned_text"]))
-            )
-    if tokens & (missing - covered):
+    usable = [s for s in snapshots if s["usability_ok"] and s["final_url"] in texts]
+    if any(
+        is_windowed(s) or s.get("missing_tokens") for s in usable
+    ) and uncovered_sections(tokens, usable):
         errors.append("Cited section missing from captured window")
 
     def prose(text, cap, label):
-        if re.search(
-            r"\b(?:(?:not (?:included |present |available )?in|absent from|missing from) (?:the |this |saved |captured )*(?:snapshot|capture|excerpt)|(?:operative )?text (?:is |was )?(?:omitted|absent|missing|unavailable))\b",
-            normalize(text),
-            re.IGNORECASE,
-        ):
+        if ABSENT_TEXT.search(normalize(text)):
             errors.append(f"{label}: operative text absent")
         if not text.strip() or len(text.split()) > cap or "—" in text:
             errors.append(f"Invalid {label} prose")
