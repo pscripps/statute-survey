@@ -1,5 +1,7 @@
 # Statute Survey spec
 
+The survey uses codified statutes from official state legislature sites only. It does no case-law checking. Lexis PAW portals and New Mexico’s `nmonesource.com` remain official sources. When automated retrieval is blocked, use a browser or Skydive and leave any CAPTCHA to the operator.
+
 ## Words
 
 - **Brief:** A locked research specification with topic, conduct scope, exclusions, universality (`universal` or `patchwork`), and required structured columns.
@@ -48,11 +50,9 @@ Validate every distinct cited section and both endpoints of ranges against the o
 
 ### Completeness and review
 
-Allow two discovery calls, six candidate fetches and five usable snapshots per state. After validation, make one independent search-enabled CLI call for missing chapters, malformed discovery URLs, judicial interpretations, conflicts and scope limits. A search call must record a completed search event. Do not retry the check. Fetch only new registry-approved statutory URLs. If the bundle grows, extract and validate once more.
+Allow two discovery calls, six candidate fetches and five usable snapshots per state. By default, one bounded search call per validated state checks the state's official domains for missing companion sections in split chapters and repairs malformed discovery URLs. If the bundle grows, Python extracts and validates the row once more. Every search call must record a completed search event. Do not retry the completeness call. Fetch only new registry-approved URLs. Log section numbers missing from the captured text in the attempt history. `--skip-completeness` skips only this search.
 
-Store `settled_status` as `settled`, `conflicting_provisions`, `case_law_gloss`, `scope_gap`, `no_state_statute`, `unclear_from_text` or `unchecked`. Keep `open_question_flags` as separate objects with `kind`, `summary` and `source_url`. These warnings cannot supply statutory evidence, establish absence or enter the judge input. `--fast-unchecked` skips the check and stamps `unchecked`.
-
-For each validated candidate, call one blind judge with expanded column enums. Where `allow_other` is true, include `other` and `not_in_section`. Send flagged, unsettled or unchecked rows and core values of `mixed`, `other` or `not_in_section` directly to `--flagged-judge-model` with `--flagged-judge-effort` (default low). All others use `--judge-model`. Rejection ends review.
+For each validated candidate, call one blind judge with expanded column enums. Where `allow_other` is true, include `other` and `not_in_section`. Send rows with newly captured companion sections or core values of `mixed`, `other` or `not_in_section` directly to `--flagged-judge-model` with `--flagged-judge-effort` (default low). All others use `--judge-model`. Rejection ends review.
 
 ### Persistence and reporting
 

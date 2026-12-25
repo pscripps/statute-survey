@@ -25,10 +25,9 @@ Run a multi-state statutory survey through `statute_ops.runner` instead of ad-ho
 
 ## Intake modes
 
-- **Default** Use official codified statutes as evidence. For each validated state, make one bounded external search call to find split chapters and flag preliminary case-law issues or other open questions. Capture any additional statutory evidence from official sources. Report flags separately from statutory findings.
-- **`--fast-unchecked`** Use statutes only. Skip the external check and stamp every row `unchecked`.
+The survey uses codified statutes from official state legislature sites only. It does no case-law checking. Lexis PAW portals and New Mexico’s `nmonesource.com` remain official sources. When automated retrieval is blocked, use a browser or Skydive and leave any CAPTCHA to the operator.
 
-Lexis PAW portals and New Mexico’s `nmonesource.com` remain official sources when automated access is blocked. Use a browser or Skydive to reach the text. Leave any CAPTCHA to the operator.
+By default, one bounded search call per validated state checks the state's official domains for missing companion sections in split chapters and repairs malformed discovery URLs. If the bundle grows, Python extracts and validates the row once more. Use `--skip-completeness` to skip only this search. Always validate and judge new findings.
 
 ## Workflow
 

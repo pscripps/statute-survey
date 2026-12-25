@@ -50,11 +50,9 @@ class Pipeline(unittest.TestCase):
         self.client = self.enterContext(
             patch.object(runner, "CodexClient")
         ).return_value
-        self.client.completeness_and_uncertainty_check.return_value = {
+        self.client.check_statutory_completeness.return_value = {
             "official_urls": [],
             "expected_cite_tokens": [],
-            "settled_status": "settled",
-            "open_question_flags": [],
         }
         self.client.discover_state.return_value = {
             "official_urls": [URL, REMEDY],
@@ -773,7 +771,7 @@ class Pipeline(unittest.TestCase):
                 self.execute(rerun=True)["counts"], {"failed_validation": 1}
             )
         self.client.judge_state.assert_not_called()
-        self.client.completeness_and_uncertainty_check.assert_not_called()
+        self.client.check_statutory_completeness.assert_not_called()
 
     def test_abbreviated_hyphen_endpoints(self):
         route = load_routes()["WA"]
@@ -844,17 +842,18 @@ class Pipeline(unittest.TestCase):
 
     def test_existing_window_completeness_gap(self):
         # The new target was not among the hints used to slice the document.
-        self.client.completeness_and_uncertainty_check.return_value.update(
+        self.client.check_statutory_completeness.return_value.update(
             official_urls=[URL], expected_cite_tokens=["9.73.099", "9.73.060"]
         )
         row = self.windowed_run()
-        self.assertEqual(row["settled_status"], "scope_gap")
-        (flag,) = row["open_question_flags"]
-        self.assertEqual(flag["source_url"], URL)
-        self.assertIn("9.73.099", flag["summary"])
-        self.assertNotIn("9.73.060", flag["summary"])
+        self.assertEqual(row["status"], "found")
+        with closing(sqlite3.connect(self.db)) as db:
+            (detail,) = db.execute(
+                "SELECT detail FROM attempts WHERE stage='missing_sections'"
+            ).fetchone()
+        self.assertEqual(json.loads(detail), ["9.73.099"])
         self.assertEqual(self.http.call_count, 2)
-        self.assertNotIn(flag["summary"], str(self.client.judge_state.call_args))
+        self.assertEqual(row["models"]["judge"]["model"], runner.C.DEFAULT_JUDGE_MODEL)
 
     def test_unattended_gated_refresh_retains_evidence(self):
         entry = load_routes()["GA"].entry_url
@@ -876,7 +875,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(stale["snapshot_ids"], first["snapshot_ids"])
         self.browser.assert_called_once()
 
-    def test_companion_repair_and_external_flags(self):
+    def test_companion_repair_routes_clean_result_to_flagged_judge(self):
         typo = "https" + REMEDY
         self.client.discover_state.return_value["official_urls"] = [URL, typo]
         initial = copy.deepcopy(self.row)
@@ -888,23 +887,16 @@ class Pipeline(unittest.TestCase):
             finding="No remedy stated.",
         )
         self.client.distill_state.side_effect = [initial, self.row]
-        flag = {
-            "kind": "case_law_gloss",
-            "summary": "Review judicial interpretation",
-            "source_url": "https://example.org/opinion",
-        }
-        check = self.client.completeness_and_uncertainty_check
+        outside = "https://example.org/section"
+        check = self.client.check_statutory_completeness
         check.return_value.update(
-            official_urls=[REMEDY, URL, flag["source_url"]],
+            official_urls=[REMEDY, URL, outside],
             expected_cite_tokens=["9.73.060"],
-            settled_status="case_law_gloss",
-            open_question_flags=[flag],
         )
         result = self.execute(
             flagged_judge_model="strong", flagged_judge_effort="medium"
         )["rows"][0]
         self.assertEqual(result["status"], "found")
-        self.assertEqual(result["open_question_flags"], [flag])
         check.assert_called_once()
         self.assertEqual(check.call_args.args[-1], [typo])
         self.assertEqual(self.http.call_count, 2)
@@ -914,22 +906,35 @@ class Pipeline(unittest.TestCase):
             self.client.judge_state.call_args.kwargs,
             {"model": "strong", "effort": "medium"},
         )
-        self.assertNotIn(flag["source_url"], str(self.client.judge_state.call_args))
-        self.assertNotIn(flag["source_url"], str(self.client.distill_state.call_args))
-        self.assertIn(flag["summary"], self.output.with_suffix(".md").read_text())
+        self.assertNotIn(outside, str(self.client.judge_state.call_args))
+        self.assertNotIn(outside, str(self.client.distill_state.call_args))
+        self.assertNotIn(outside, self.output.with_suffix(".md").read_text())
+
+    def test_malformed_official_path_survives_disk_reuse(self):
+        bad = URL + "/bad-path"
+        self.client.discover_state.return_value["official_urls"].append(bad)
+        original = self.http.side_effect
+        self.http.side_effect = lambda route, url: (
+            response(url, 404, "Section not found", "text/html")
+            if url == bad
+            else original(route, url)
+        )
+        for rerun in (False, True):
+            self.assertEqual(self.execute(rerun=rerun)["counts"], {"found": 1})
+            self.assertEqual(
+                self.client.check_statutory_completeness.call_args.args[-1], [bad]
+            )
+        self.assertEqual(self.http.call_count, 3)
 
     def test_single_judge_routing(self):
-        check = self.client.completeness_and_uncertainty_check
-        for consent, status, expected in [
-            ("all_parties", "settled", "basic"),
-            ("other", "settled", "strong"),
-            ("mixed", "settled", "strong"),
-            ("not_in_section", "settled", "strong"),
-            ("one_party", "scope_gap", "strong"),
-            ("one_party", "no_state_statute", "strong"),
-            ("one_party", "conflicting_provisions", "strong"),
+        check = self.client.check_statutory_completeness
+        for consent, expected in [
+            ("all_parties", "basic"),
+            ("other", "strong"),
+            ("mixed", "strong"),
+            ("not_in_section", "strong"),
+            ("one_party", "basic"),
         ]:
-            check.return_value.update(settled_status=status)
             self.row["columns"][0]["value"] = consent
             self.client.reset_mock()
             result = self.execute(
@@ -939,31 +944,72 @@ class Pipeline(unittest.TestCase):
             check.assert_called_once()
             self.client.judge_state.assert_called_once()
         self.client.reset_mock()
-        row = self.execute(rerun=True, fast_unchecked=True)["rows"][0]
-        self.assertEqual(row["settled_status"], "unchecked")
-        self.assertEqual(
-            row["models"]["judge"]["model"], runner.C.DEFAULT_FLAGGED_JUDGE_MODEL
-        )
+        row = self.execute(rerun=True, skip_completeness=True)["rows"][0]
+        self.assertEqual(row["models"]["judge"]["model"], runner.C.DEFAULT_JUDGE_MODEL)
         check.assert_not_called()
+        self.client.judge_state.assert_called_once()
+
+    def test_noncore_other_keeps_baseline_judge(self):
+        self.brief = self.brief.model_copy(
+            update={
+                "columns": [
+                    self.brief.columns[0],
+                    self.brief.columns[1].model_copy(update={"core": False}),
+                ]
+            }
+        )
+        self.row["columns"][1]["value"] = "other"
+        row = self.execute(judge_model="basic", flagged_judge_model="strong")["rows"][0]
+        self.assertEqual(row["models"]["judge"]["model"], "basic")
         self.client.judge_state.assert_called_once()
 
     def test_companion_cap_and_failed_search(self):
         self.http.side_effect = lambda route, url: response(
             url, 200, BODY + " RCW 9.73.060. " + DAMAGES, "text/html"
         )
-        check = self.client.completeness_and_uncertainty_check
+        check = self.client.check_statutory_completeness
         check.return_value["official_urls"] = [URL + str(i) for i in range(5)]
         row = self.execute()["rows"][0]
         self.assertEqual(len(row["snapshot_ids"]), 5)
-        self.assertEqual(row["settled_status"], "scope_gap")
+        self.assertEqual(row["status"], "found")
         self.assertEqual(self.http.call_count, 5)
         self.client.reset_mock()
         check.side_effect = runner.SearchlessDiscoveryError("No completed web search")
         row = self.execute(rerun=True)["rows"][0]
         check.assert_called_once()
-        self.assertEqual(row["settled_status"], "unchecked")
         self.assertNotEqual(row["status"], "found")
         self.client.judge_state.assert_not_called()
+
+    def test_refresh_after_skip_and_legacy_export(self):
+        self.execute(skip_completeness=True)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute(
+                "UPDATE state_results SET result=json_patch(result, ?)",
+                (
+                    json.dumps(
+                        {
+                            "settled_status": "unchecked",
+                            "open_question_flags": [{"summary": "obsolete"}],
+                        }
+                    ),
+                ),
+            )
+        for options in ({}, {"refresh": True, "skip_completeness": True}):
+            self.execute(**options)
+            for path in (self.output, self.output.with_suffix(".md")):
+                self.assertNotRegex(
+                    path.read_text().lower(),
+                    "settled|open.question|obsolete|unchecked|unverified|_completeness_done",
+                )
+        self.client.check_statutory_completeness.assert_not_called()
+        self.assertEqual(
+            self.execute(refresh=True)["rows"][0]["cache_status"], "refreshed"
+        )
+        for _ in range(2):
+            self.assertEqual(
+                self.execute(refresh=True)["rows"][0]["cache_status"], "unchanged"
+            )
+        self.client.check_statutory_completeness.assert_called_once()
 
     def test_reuse_refresh_and_stale(self):
         first = self.execute()["rows"][0]
@@ -1076,12 +1122,12 @@ class Pipeline(unittest.TestCase):
             db.execute("ALTER TABLE snapshots DROP COLUMN content_sha256")
             db.execute("UPDATE runs SET brief=?", (legacy,))
             db.execute(
-                "UPDATE state_results SET brief=?,result=json_remove(result,'$.snapshot_ids','$.settled_status')",
+                "UPDATE state_results SET brief=?,result=json_remove(result,'$.snapshot_ids')",
                 (legacy,),
             )
         old = runner.summarize_db(self.db)
         self.assertIsNone(old["wall_elapsed_s"])
-        self.assertEqual(old["rows"][0]["settled_status"], "unchecked")
+        self.assertEqual(old["rows"][0]["exact_citation"], first["exact_citation"])
         self.client.reset_mock()
         result = self.execute(refresh=True)["rows"][0]
         self.assertEqual(result["cache_status"], "refreshed")
@@ -1131,7 +1177,7 @@ class Pipeline(unittest.TestCase):
                     str(self.root),
                     "--output-json",
                     str(self.output),
-                    "--fast-unchecked",
+                    "--skip-completeness",
                     "--refresh",
                     "--judge-model",
                     "basic",
@@ -1145,7 +1191,7 @@ class Pipeline(unittest.TestCase):
             run.call_args.kwargs,
             {
                 "refresh": True,
-                "fast_unchecked": True,
+                "skip_completeness": True,
                 "judge_model": "basic",
                 "flagged_judge_model": "strong",
                 "flagged_judge_effort": "medium",
@@ -1159,7 +1205,7 @@ class Pipeline(unittest.TestCase):
             [
                 self.client.discover_state.return_value,
                 self.row,
-                self.client.completeness_and_uncertainty_check.return_value,
+                self.client.check_statutory_completeness.return_value,
                 JUDGE,
             ]
         )
@@ -1167,7 +1213,7 @@ class Pipeline(unittest.TestCase):
         def invoke(cmd, **kwargs):
             out = next(outputs)
             Path(cmd[cmd.index("-o") + 1]).write_text(json.dumps(out))
-            count = 2 if "notes" in out else 1 if "settled_status" in out else 0
+            count = 2 if "notes" in out else 1 if "official_urls" in out else 0
             self.assertEqual("--search" in cmd, bool(count))
             event = {
                 "type": "item.completed",

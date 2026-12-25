@@ -12,7 +12,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from . import constants as C
 from .codex_client import CodexClient, SearchlessDiscoveryError, search_counts
@@ -134,7 +133,7 @@ class StateWork:
         *,
         rerun,
         refresh,
-        fast_unchecked,
+        skip_completeness,
         judge_model,
         flagged_judge_model,
         flagged_judge_effort,
@@ -148,13 +147,13 @@ class StateWork:
         self.gated = is_lexis_gated(self.route, self.route.entry_url)
         self.rerun = rerun
         self.refresh = refresh
-        self.fast = fast_unchecked
+        self.skip_completeness = skip_completeness
         self.baseline = judge_model, C.DEFAULT_JUDGE_EFFORT
         self.flagged = flagged_judge_model, flagged_judge_effort
         self.legacy_key = brief.model_dump_json(
             exclude={"columns": {"__all__": {"core", "baseline_rule"}}}
         )
-        self.rejected = []
+        self.discovery_urls = []
         self.attempted = set()
         self.fetch_count = 0
         self.prior = []
@@ -170,8 +169,6 @@ class StateWork:
             "discover_search_count": 0,
             "completeness_search_count": 0,
             "cache_status": "fresh",
-            "settled_status": "unchecked",
-            "open_question_flags": [],
         }
 
     @contextmanager
@@ -235,9 +232,8 @@ class StateWork:
                 self.db.attempt(self.state, "discovery_result", discovery)
             urls = []
             for url in dict.fromkeys(discovery["official_urls"]):
-                if not is_official_url(self.state, url):
-                    self.rejected.append(url)
-                elif not (
+                self.discovery_urls.append(url)
+                if is_official_url(self.state, url) and not (
                     self.fetcher.interactive_captcha
                     and url.lower().split("#")[0].split("?")[0].endswith(".pdf")
                 ):
@@ -305,7 +301,7 @@ class StateWork:
         if old:
             if self.refresh:
                 self.meta["cache_status"] = "refreshing"
-            self.rejected = self.db.rejected_urls(self.state, self.legacy_key)
+            self.discovery_urls = self.db.discovery_urls(self.state, self.legacy_key)
         if old and not self.refresh:
             self.usable = old
             self.meta["cache_status"] = "reused_disk"
@@ -345,16 +341,14 @@ class StateWork:
                 }
             same &= all(prior[k] == snap[k] for k in ("content_sha256", "final_url"))
         self.meta["cache_status"] = "refreshed"
-        if same and (
-            self.fast or previous.get("settled_status", "unchecked") != "unchecked"
-        ):
-            self.meta["cache_status"] = "unchanged"
-            for key in ("settled_status", "open_question_flags"):
-                if key in previous:
-                    self.meta[key] = previous[key]
-            if self.fast:
-                self.meta["settled_status"] = "unchecked"
-            return "found", dict(previous)
+        # Preserve review provenance across repeated zero-call refreshes.
+        if same:
+            complete = previous.get(
+                "_completeness_done", bool(previous.get("completeness_calls"))
+            )
+            if self.skip_completeness or complete:
+                self.meta["cache_status"] = "unchanged"
+                return "found", dict(previous, _completeness_done=complete)
 
     def distill(self, feedback=None):
         with self.stage(
@@ -368,71 +362,39 @@ class StateWork:
         return row, validate_row(row, self.brief, self.route, self.usable)
 
     def check(self, row):
+        # A malformed section path can pass the domain check but fail capture.
+        captured = {s[k] for s in self.usable for k in ("requested_url", "final_url")}
+        rejected = [
+            url for url in dict.fromkeys(self.discovery_urls) if url not in captured
+        ]
         with self.stage(
             "completeness",
-            self.rejected,
+            rejected,
             C.DEFAULT_DISCOVERY_MODEL,
             C.DEFAULT_DISCOVERY_EFFORT,
         ):
-            check = self.client.completeness_and_uncertainty_check(
-                self.state, self.brief, self.route, row, self.rejected
+            check = self.client.check_statutory_completeness(
+                self.state, self.brief, self.route, row, rejected
             )
         self.db.attempt(self.state, "completeness_result", check)
-        flags = list(check["open_question_flags"])
-        status = check["settled_status"]
-        for flag in flags:
-            source = urlsplit(flag["source_url"])
-            if (
-                source.scheme not in {"http", "https"}
-                or not source.hostname
-                or source.username is not None
-                or not flag["kind"].strip()
-                or not flag["summary"].strip()
-            ):
-                raise ValueError("Invalid open-question flag")
-        if status not in C.SETTLED_STATUSES:
-            raise ValueError("Invalid settled status")
-        if flags and status == "settled":
-            status = "unclear_from_text"
-        self.meta.update(settled_status=status, open_question_flags=flags)
         size = len(self.usable)
-        existing_url = None
         for url in dict.fromkeys(check["official_urls"]):
-            if any(url in (s["requested_url"], s["final_url"]) for s in self.usable):
-                existing_url = existing_url or url
-                continue
             if (
-                not is_official_url(self.state, url)
-                or url in self.attempted
-                or len(self.usable) >= C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE
+                len(self.usable) >= C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE
                 or self.fetch_count >= C.MAX_CANDIDATE_URLS_PER_STATE
             ):
-                snap = None
-            else:
-                snap = self.capture(url, check["expected_cite_tokens"])
-            if (not snap or not snap["usability_ok"]) and self.meta[
-                "settled_status"
-            ] == "settled":
-                self.meta["settled_status"] = "scope_gap"
-        if existing_url:
-            evidence = " ".join(s["cleaned_text"] for s in self.usable)
-            expected = {
-                token
-                for hint in check["expected_cite_tokens"]
-                for token in citation_tokens(hint, evidence)
-            }
-            missing = uncovered_sections(expected, self.usable)
-            if missing:
-                if self.meta["settled_status"] == "settled":
-                    self.meta["settled_status"] = "scope_gap"
-                flags.append(
-                    {
-                        "kind": "scope_gap",
-                        "summary": "Sections missing from captured text: "
-                        + ", ".join(sorted(missing)),
-                        "source_url": existing_url,
-                    }
-                )
+                break
+            if is_official_url(self.state, url) and url not in self.attempted:
+                self.capture(url, check["expected_cite_tokens"])
+        evidence = " ".join(s["cleaned_text"] for s in self.usable)
+        expected = {
+            token
+            for hint in check["expected_cite_tokens"]
+            for token in citation_tokens(hint, evidence)
+        }
+        missing = uncovered_sections(expected, self.usable)
+        if missing:
+            self.db.attempt(self.state, "missing_sections", sorted(missing))
         return len(self.usable) > size
 
     def process(self):
@@ -450,18 +412,15 @@ class StateWork:
             row, errors = self.distill(errors)
         if errors:
             return "failed_validation", {"issues": errors}
-        if not self.fast and self.check(row):
+        expanded = not self.skip_completeness and self.check(row)
+        if expanded:
             row, errors = self.distill()
             if errors:
                 return "failed_validation", {"issues": errors}
         core = {c.name for c in self.brief.columns if c.core}
-        flagged = (
-            self.meta["open_question_flags"]
-            or self.meta["settled_status"] != "settled"
-            or any(
-                c["name"] in core and c["value"] in {"not_in_section", "other", "mixed"}
-                for c in row["columns"]
-            )
+        flagged = expanded or any(
+            c["name"] in core and c["value"] in {"not_in_section", "other", "mixed"}
+            for c in row["columns"]
         )
         model, effort = self.flagged if flagged else self.baseline
         with self.stage("judge", model=model, effort=effort):
@@ -490,7 +449,7 @@ def run_pipeline(
     interactive_captcha=False,
     *,
     refresh=False,
-    fast_unchecked=False,
+    skip_completeness=False,
     judge_model=C.DEFAULT_JUDGE_MODEL,
     flagged_judge_model=C.DEFAULT_FLAGGED_JUDGE_MODEL,
     flagged_judge_effort=C.DEFAULT_FLAGGED_JUDGE_EFFORT,
@@ -554,7 +513,7 @@ def run_pipeline(
                     db,
                     rerun=rerun,
                     refresh=refresh,
-                    fast_unchecked=fast_unchecked,
+                    skip_completeness=skip_completeness,
                     judge_model=judge_model,
                     flagged_judge_model=flagged_judge_model,
                     flagged_judge_effort=flagged_judge_effort,
@@ -629,7 +588,7 @@ def main(argv=None):
     parser.add_argument("--max-states", type=int, default=C.APPROVED_TOTAL_STATE_CAP)
     parser.add_argument("--rerun", action="store_true")
     parser.add_argument("--refresh", action="store_true")
-    parser.add_argument("--fast-unchecked", action="store_true")
+    parser.add_argument("--skip-completeness", action="store_true")
     parser.add_argument("--judge-model", default=C.DEFAULT_JUDGE_MODEL)
     parser.add_argument("--flagged-judge-model", default=C.DEFAULT_FLAGGED_JUDGE_MODEL)
     parser.add_argument(
@@ -662,7 +621,7 @@ def main(argv=None):
             args.visible_browser,
             args.interactive_captcha,
             refresh=args.refresh,
-            fast_unchecked=args.fast_unchecked,
+            skip_completeness=args.skip_completeness,
             judge_model=args.judge_model,
             flagged_judge_model=args.flagged_judge_model,
             flagged_judge_effort=args.flagged_judge_effort,

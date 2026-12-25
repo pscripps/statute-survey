@@ -2,6 +2,8 @@
 
 A statutory research pipeline that maps one legal topic across U.S. states and verifies every finding against captured official state legislature text.
 
+The survey uses codified statutes from official state legislature sites only. It does no case-law checking. Lexis PAW portals and New Mexico’s `nmonesource.com` remain official sources. When automated retrieval is blocked, use a browser or Skydive and leave any CAPTCHA to the operator.
+
 State legislature websites break standard web scrapers and research agents in inconsistent ways: HTTP 200 JavaScript shells, Lexis CAPTCHA gates, incomplete TLS chains, undeclared `windows-1252` encoding, whole-title PDFs, and adjacent off-topic statutes. In `statute-survey`, Python owns all network fetches, on-disk snapshots, SQLite state, hard caps, and deterministic validation. An isolated LLM (`codex` CLI) handles citation discovery, schema-locked extraction, and blind verification against the captured text.
 
 ## How it works
@@ -10,8 +12,8 @@ State legislature websites break standard web scrapers and research agents in in
 2. **Official-text capture:** Fetches official legislature URLs (guided by [sources.json](sources.json)) via HTTP, `pdftotext` extraction, or local Chrome Playwright fallback. Saves cleaned text and SHA-256 metadata to disk, and rejects JS shells, soft-404s, CAPTCHAs, and session-law bills before any model sees them.
 3. **Schema-locked distillation:** Extracts structured column values, findings, and verbatim quotes strictly from the saved operative bundle (up to 5 official sections per state).
 4. **Evidence checks.** Python checks every cited section and range endpoint, each source URL and each quote. It rejects findings that admit the operative text is missing.
-5. **Completeness and open questions.** One separate search looks for companion provisions and legal uncertainty. Python fetches new official provisions and extracts the row again once if the bundle grows. Court opinions and guides can support warnings only.
-6. **Blind review.** One judge sees the locked brief, statutory row and official text. A `found` row passed that review. Read its settled status and open questions before relying on it.
+5. **Statutory completeness.** By default, one bounded search call per validated state checks the state's official domains for missing companion sections in split chapters and repairs malformed discovery URLs. If the bundle grows, Python extracts and validates the row once more.
+6. **Blind review.** One judge sees the locked brief, statutory row and official text. A `found` row passed that review.
 
 ## Sample output
 
@@ -51,12 +53,12 @@ Every run writes both the JSON dataset (`survey_output.json`) and a companion Ma
 Use the same database and brief to resume. The runner skips completed states and checks the integrity of found rows before resuming. Only one process can write in a database directory at a time.
 
 - `--rerun` reviews verified disk captures again. It skips initial discovery and retrieval when usable evidence exists. The completeness check can still add new official sources.
-- `--refresh` revisits known official URLs. It takes precedence over `--rerun`. When normalized text, destinations and brief match an approved row, Python reuses the answer without model calls. A checked run still checks a previously unchecked row. A failed refresh retains the old evidence and marks it `stale_unreachable`.
-- `--fast-unchecked` skips the external check and labels newly processed rows `unchecked`. It still requires blind review for new findings.
-- `--judge-model` overrides `STATUTE_OPS_JUDGE_MODEL` (default `gpt-6-luna`). `--flagged-judge-model` overrides `STATUTE_OPS_FLAGGED_JUDGE_MODEL` (default `gpt-6.3-astra`). `--flagged-judge-effort` defaults to `low`. Open questions, any status other than `settled`, or a core value of `mixed`, `other` or `not_in_section` send the row directly to the flagged judge.
+- `--refresh` revisits known official URLs. It takes precedence over `--rerun`. When normalized text, destinations and brief match an approved row, Python reuses the answer without model calls. If the prior run skipped completeness, a default refresh performs it. A failed refresh retains the old evidence and marks it `stale_unreachable`.
+- `--skip-completeness` skips only the companion search. New findings still require validation and blind review.
+- `--judge-model` overrides `STATUTE_OPS_JUDGE_MODEL` (default `gpt-6-luna`). `--flagged-judge-model` overrides `STATUTE_OPS_FLAGGED_JUDGE_MODEL` (default `gpt-6.3-astra`). `--flagged-judge-effort` defaults to `low`. The flagged judge reviews rows when the search adds sections or a core value is `mixed`, `other` or `not_in_section`. The baseline judge reviews all other rows.
 - `--interactive-captcha` requires explicit operator approval. The operator handles challenges. Unattended runs stop at CAPTCHA gates.
 
-The report separates wall-clock seconds from the sum of state durations for the latest invocation. Rows can include earlier checkpoints. Review the cache status, retry class and open questions for each state. A refresh that skips model calls carries forward the previous legal review and cannot detect a new court decision on unchanged statutory text.
+The report separates wall-clock seconds from the sum of state durations for the latest invocation. Rows can include earlier checkpoints. Each row includes the cache status and retry class.
 
 Run the offline checks:
 

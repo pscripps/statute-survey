@@ -9,6 +9,14 @@ from .snapshot import content_hash
 from .sources import is_official_url
 
 
+def read_result(data):
+    # Older checkpoints contain annotations outside the statutory survey.
+    result = json.loads(data)
+    result.pop("settled_status", None)
+    result.pop("open_question_flags", None)
+    return result
+
+
 def verified_bundle(conn, state, run, result):
     # Reused bundles may span runs. Old results implicitly reference their run.
     ids = result.get("snapshot_ids", [])
@@ -111,7 +119,7 @@ class SurveyDB:
             (self.brief,),
         ).fetchall()
         for state, run, status, data in rows:
-            result = json.loads(data)
+            result = read_result(data)
             if status == "found":
                 bundle = verified_bundle(self.conn, state, run, result)
                 if not bundle:
@@ -147,7 +155,7 @@ class SurveyDB:
             ).fetchone()[0]
             return verified_bundle(self.conn, state, latest, {}) if latest else []
 
-    def rejected_urls(self, state, legacy_key):
+    def discovery_urls(self, state, legacy_key):
         with self.lock:
             last = self.conn.execute(
                 "SELECT max(run) FROM attempts JOIN runs ON runs.id=attempts.run "
@@ -161,7 +169,6 @@ class SurveyDB:
                     (state, last),
                 )
                 for url in json.loads(detail).get("official_urls", [])
-                if not is_official_url(state, url)
             ]
 
     def hints(self, state, legacy_key):

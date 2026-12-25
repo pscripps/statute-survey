@@ -42,12 +42,3 @@ DEFAULT_FLAGGED_JUDGE_MODEL = os.getenv(
     "STATUTE_OPS_FLAGGED_JUDGE_MODEL", "gpt-6.3-astra"
 )
 DEFAULT_FLAGGED_JUDGE_EFFORT = "low"
-SETTLED_STATUSES = (
-    "settled",
-    "conflicting_provisions",
-    "case_law_gloss",
-    "scope_gap",
-    "no_state_statute",
-    "unclear_from_text",
-    "unchecked",
-)

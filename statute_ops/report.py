@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
-from .db import snapshots_intact
+from .db import read_result, snapshots_intact
 from .intake import ResearchBrief
 from .validate import compute_schema_drift_warnings
 
@@ -35,16 +35,12 @@ def summarize_db(db_path, brief=None):
             "SELECT state,status,run,result FROM state_results WHERE brief=? ORDER BY state",
             (brief,),
         ):
-            result = json.loads(data)
+            result = read_result(data)
+            result.pop("_completeness_done", None)
             if status == "found" and not snapshots_intact(db, state, run, result):
                 continue
-            for key, default in (
-                ("settled_status", "unchecked"),
-                ("open_question_flags", []),
-                ("retry_class", "none"),
-                ("cache_status", "unknown"),
-            ):
-                result.setdefault(key, default)
+            result.setdefault("retry_class", "none")
+            result.setdefault("cache_status", "unknown")
             rows.append(dict(**result, state=state, status=status))
     return {
         "brief": json.loads(brief) if brief else None,
@@ -120,23 +116,17 @@ def format_markdown_report(summary):
     lines.extend(
         [
             "",
-            "## Review",
+            "## Run details",
             "",
-            "| State | Settled status | Open-question flags | Retry class | Cache status |",
-            "| --- | --- | --- | --- | --- |",
+            "| State | Retry class | Cache status |",
+            "| --- | --- | --- |",
         ]
     )
     for row in rows:
-        flags = " / ".join(
-            f"{flag['kind']} ({flag['source_url']}) {flag['summary']}"
-            for flag in row.get("open_question_flags", [])
-        )
         lines.append(
             table_row(
                 [
                     row["state"],
-                    row.get("settled_status", "unchecked"),
-                    cell(flags),
                     row.get("retry_class", "none"),
                     row.get("cache_status", "unknown"),
                 ]

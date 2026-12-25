@@ -12,18 +12,22 @@ class PublicDocs(unittest.TestCase):
         )
 
     def test_intake_modes_and_official_portals(self):
-        skill = " ".join((ROOT / "SKILL.md").read_text().split())
-        default, _, fast = skill.partition("--fast-unchecked")
-        for phrase in (
-            "official codified statutes",
-            "one bounded external search call",
-            "split chapters",
-            "preliminary case-law",
-            "open questions",
-            "flags separately",
-        ):
-            self.assertIn(phrase, default)
-        self.assertIn("statutes only", fast)
-        self.assertIn("every row `unchecked`", fast)
-        for phrase in ("Lexis PAW", "nmonesource.com", "official sources", "Skydive"):
-            self.assertIn(phrase, skill)
+        for name in ("SKILL.md", "README.md", "SPEC.md"):
+            with self.subTest(name=name):
+                doc = " ".join((ROOT / name).read_text().split())
+                for phrase in (
+                    "codified statutes from official state legislature sites only",
+                    "no case-law checking",
+                    "one bounded search call",
+                    "split chapters",
+                    "malformed discovery URLs",
+                    "--skip-completeness",
+                    "Lexis PAW",
+                    "nmonesource.com",
+                    "remain official sources",
+                    "browser or Skydive",
+                ):
+                    self.assertIn(phrase, doc)
+                self.assertNotRegex(
+                    doc.lower(), "unchecked|unverified|open.question|settled_status"
+                )

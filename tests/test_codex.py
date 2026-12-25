@@ -121,6 +121,10 @@ class CodexCalls(unittest.TestCase):
             with self.assertRaises(SearchlessDiscoveryError):
                 client.discover_state("NY", brief, route)
         self.assertEqual(calls[0][0][:3], ["codex", "--search", "exec"])
+        self.assertIn(
+            f"tools.web_search.allowed_domains={json.dumps(route.official_domains)}",
+            calls[0][0],
+        )
         self.assertIn(route.entry_url, calls[0][1]["input"])
         self.assertNotIn("repair issue", calls[2][1]["input"])
         for cmd, kw in calls[1:3]:
@@ -161,11 +165,15 @@ class CodexCalls(unittest.TestCase):
                 {"consent", "civil_remedy", "criminal_penalty"},
             )
             self.assertIn("ordinary private", brief.columns[0].baseline_rule)
-            client.completeness_and_uncertainty_check(
+            client.check_statutory_completeness(
                 "PA", brief, load_routes()["PA"], {}, ["httpshttps://example.org"]
             )
             args = call.call_args.args
             self.assertTrue(args[-1])
             self.assertEqual(args[2], CHECK_SCHEMA)
-            self.assertNotIn("columns", CHECK_SCHEMA["properties"])
+            self.assertEqual(
+                set(CHECK_SCHEMA["properties"]),
+                {"official_urls", "expected_cite_tokens"},
+            )
+            self.assertEqual(args[-1], load_routes()["PA"].official_domains)
             self.assertEqual(args[1]["rejected_urls"], ["httpshttps://example.org"])
