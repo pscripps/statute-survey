@@ -14,7 +14,7 @@ Permanent record of failure modes uncovered across earlier statutory-survey prot
 6. **Incomplete TLS chains and macOS Python 3.14 missing root bundle:** CT (`cga.ct.gov`) and VT (`legislature.vermont.gov`) serve incomplete TLS chains, and python.org macOS Python 3.14 fails HTTPS verification unless explicitly configured with `certifi.where()` (with `/etc/ssl/cert.pem` fallback and Playwright fallback).
 7. **Undeclared `windows-1252` character encoding:** AK, NV, and OR serve `windows-1252` without charset headers; naive UTF-8 decoding corrupts curly apostrophes and section symbols (`§`), breaking verbatim-quote matching.
 8. **Stale third-party aggregators and dead legacy URLs:** FindLaw GA missed the 2025 amendment (`Ga. L. 2025 SB 153`), FindLaw NJ missed the 2024 OPRA overhaul (`P.L. 2024 c.16`), and legacy hosts (`ilcs3.asp`, `public.leginfo.state.ny.us`) return 404/500. Official state legislature hosts are mandatory; backups never produce `found`.
-9. **Rate-limit storms from parallel state fetching:** Running multiple states concurrently triggers HTTP 429s and timeouts on fragile legislature servers; Python must run strictly 1 state at a time (`flock` cross-process lock + host politeness delay).
+9. **Rate-limit storms from parallel state fetching:** Running multiple states concurrently triggers HTTP 429s and timeouts on fragile legislature servers; serialize requests per host with a politeness delay. Run 1 to 5 states concurrently and allow one runner per database directory.
 
 ## 2. Non-Codified, Tangential & Multi-Section Hits
 
@@ -51,9 +51,9 @@ Every validator, usability gate, and blind-judge change must pass frozen offline
 - **Reject as `rejected_off_topic`:** Voyeurism or peeping statute returned for a wiretapping conduct scope.
 - **Reject at deterministic verifier:** Unfetched `source_url`, missing `verbatim_quote`, non-verbatim quote mismatch, invalid enum bucket, or missing required column.
 - **Reject at blind judge:** Overstated exception (WA `RCW 9.73.030(2)` drift) or right quote placed in wrong column (dimension-fit mismatch).
-- **Enforce hard caps:** Refuse >10 states without explicit lift; refuse concurrent runner processes via `flock`.
+- **Enforce hard caps:** Refuse more than 50 states, more than 5 concurrent workers and competing processes in one database directory.
 
-The offline cases run with `pytest`. The PDF case exercises the installed extractor. Browser responses and judge verdicts are fixtures.
+Run offline cases with `python3 -m unittest discover -s tests`. The PDF case exercises the installed extractor. Browser responses and judge verdicts are fixtures.
 
 ## 5. Newly Observed Edge Cases (5-State Wiretapping Live Proof, 2026-11-28)
 
@@ -80,10 +80,11 @@ Batch: `HI, NJ, NM, CO, WY, IL, LA, KY, ND, CA` (wiretapping, `gpt-6-luna`). Res
 
 1. **CA `leginfo.legislature.ca.gov` returned HTTP 403 during calibration to both HTTP and headless Chrome:** Previously `headless-OK`, now bot-blocked across all 3 Penal Code URLs (`632.`, `632.7.`, `637.2.`). Needs visible Chrome / Pass 2 browser or verified alternate official route.
 2. **NM `nmonesource.com` opaque Qweri chunk URLs not discoverable by plain web search:** Discovery returned zero official URLs for `nmonesource.com`; requires either Qweri index lookup or browser navigation.
-3. **Calibration validator over-rejected citation ranges and title prefixes (`HI`, `IL`, `LA`, `NJ`):** `validate.py` required *every* numeric token in `exact_citation` to appear in body text, so valid citations with title numbers or ranges (e.g., `720 ILCS 5/14-1 to 14-6`, `La. R.S. 15:1303`) falsely failed `Citation section missing from saved text`.
-4. **Generic retrieval stack succeeded on 8/10 gnarly states without custom scrapers:** KY `.aspx` PDFs, ND chapter PDFs, WY NXT HTML, CO OLLS HTML, HI `data.capitol.hawaii.gov`, IL via inline Chrome Playwright fallback, LA opaque `?d=` URLs, and NJ NXT HTML all captured real official text automatically.
+3. **Generic retrieval stack succeeded on 8/10 gnarly states without custom scrapers:** KY `.aspx` PDFs, ND chapter PDFs, WY NXT HTML, CO OLLS HTML, HI `data.capitol.hawaii.gov`, IL via inline Chrome Playwright fallback, LA opaque `?d=` URLs, and NJ NXT HTML all captured real official text automatically.
 
 ## 8. Split-Regime / Separate-Chapter Omission (50-State Wiretapping Pass 1, 2026-12-04)
 
 1. **Civil vs. criminal statutory splits missed by single-pass discovery (`CT`, `AL`, `KY`, `MT`, `ND`, `SD`, `VT`):** Many states split a single legal regime across separate titles or chapters (for example, Connecticut's civil eavesdropping remedy in `Conn. Gen. Stat. § 52-570d` vs. its criminal wiretap offense in `§§ 53a-187` to `53a-189`, or Alabama's `Title 13A` criminal eavesdropping vs. `Title 20, Ch. 2B` wiretapping). Because the blind judge only inspects snapshots Python actually captured, a row that grabs only one half of a split regime passes all gates with `not_in_section` on the missing half.
-2. **Required prevention (dedicated completeness follow-up pass):** Before declaring a state complete, any state with `not_in_section` on a core column (such as `criminal_penalty` or `civil_remedy`) must receive a dedicated targeted completeness follow-up search for that missing column's separate statutory chapter, independent of Stage 1 discovery budget.
+2. **Separate statutory coverage from legal certainty.** An apparently complete statute can still leave a judicial interpretation or scope question open. Check every validated row once unless the operator requests `--fast-unchecked`. Keep external warnings separate from statutory evidence.
+3. **Unchanged statutory text cannot prove unchanged case law.** A content-matched `--refresh` reuses the last review. Use `--rerun` without `--refresh` for a new external check and one fresh review with `--judge-model` or `--flagged-judge-model`.
+4. **Wrong target versus blocked access.** Rendering the same missing section in Chrome recovered none of eight historical attempts. Seek a different official URL. On gated publishers, retain hints and let the operator handle the challenge once.

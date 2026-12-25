@@ -143,3 +143,29 @@ class CodexCalls(unittest.TestCase):
             "\n".join(map(event, [[], [" "], ["official law", "official code"]]))
         )
         self.assertEqual(result["search_count"], 1)
+
+    def test_expanded_buckets_and_separate_search_schema(self):
+        from statute_ops.codex_client import CHECK_SCHEMA
+
+        client = CodexClient()
+        brief = wiretapping()
+        with patch.object(client, "_call") as call:
+            client.judge_state("NY", brief, {}, [])
+            prompt, payload, *_ = call.call_args.args
+            for column in payload["brief"]["columns"]:
+                for value in ("other", "not_in_section"):
+                    self.assertIn(value, prompt)
+                    self.assertEqual(column["allowed_values"].count(value), 1)
+            self.assertEqual(
+                {c.name for c in brief.columns if c.core},
+                {"consent", "civil_remedy", "criminal_penalty"},
+            )
+            self.assertIn("ordinary private", brief.columns[0].baseline_rule)
+            client.completeness_and_uncertainty_check(
+                "PA", brief, load_routes()["PA"], {}, ["httpshttps://example.org"]
+            )
+            args = call.call_args.args
+            self.assertTrue(args[-1])
+            self.assertEqual(args[2], CHECK_SCHEMA)
+            self.assertNotIn("columns", CHECK_SCHEMA["properties"])
+            self.assertEqual(args[1]["rejected_urls"], ["httpshttps://example.org"])

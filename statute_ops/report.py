@@ -21,6 +21,15 @@ def summarize_db(db_path, brief=None):
                 "SELECT brief FROM runs ORDER BY id DESC LIMIT 1"
             ).fetchone()
             brief = latest[0] if latest else None
+        times = (None, None)
+        if "wall_elapsed_s" in {r[1] for r in db.execute("PRAGMA table_info(runs)")}:
+            times = (
+                db.execute(
+                    "SELECT wall_elapsed_s,sum_state_elapsed_s FROM runs WHERE brief=? ORDER BY id DESC LIMIT 1",
+                    (brief,),
+                ).fetchone()
+                or times
+            )
         rows = []
         for state, status, run, data in db.execute(
             "SELECT state,status,run,result FROM state_results WHERE brief=? ORDER BY state",
@@ -29,10 +38,19 @@ def summarize_db(db_path, brief=None):
             result = json.loads(data)
             if status == "found" and not snapshots_intact(db, state, run, result):
                 continue
+            for key, default in (
+                ("settled_status", "unchecked"),
+                ("open_question_flags", []),
+                ("retry_class", "none"),
+                ("cache_status", "unknown"),
+            ):
+                result.setdefault(key, default)
             rows.append(dict(**result, state=state, status=status))
     return {
         "brief": json.loads(brief) if brief else None,
         "rows": rows,
+        "wall_elapsed_s": times[0],
+        "sum_state_elapsed_s": times[1],
         "counts": dict(sorted(Counter(r["status"] for r in rows).items())),
         "warnings": compute_schema_drift_warnings(
             rows, ResearchBrief.model_validate_json(brief)
@@ -56,14 +74,12 @@ def format_markdown_report(summary):
     found = [row for row in rows if row["status"] == "found"]
     columns = [col["name"] for col in (summary.get("brief") or {}).get("columns", [])]
     lines = ["# Survey summary", "", f"- Total states: {len(rows)}"]
-    times = [row["elapsed_s"] for row in rows if "elapsed_s" in row]
-    if times:
-        coverage = (
-            f" ({len(times)} of {len(rows)} states timed)"
-            if len(times) < len(rows)
-            else ""
-        )
-        lines.append(f"- Total elapsed seconds: {sum(times):.1f}{coverage}")
+    for key, label in (
+        ("wall_elapsed_s", "Wall-clock seconds"),
+        ("sum_state_elapsed_s", "Summed state seconds"),
+    ):
+        if summary.get(key) is not None:
+            lines.append(f"- {label} (latest run): {summary[key]:.3f}")
     lines.extend(f"- {status}: {count}" for status, count in summary["counts"].items())
     lines.extend(["", f"## Found ({len(found)})", ""])
 
@@ -101,6 +117,31 @@ def format_markdown_report(summary):
             )
         )
 
+    lines.extend(
+        [
+            "",
+            "## Review",
+            "",
+            "| State | Settled status | Open-question flags | Retry class | Cache status |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+    )
+    for row in rows:
+        flags = " / ".join(
+            f"{flag['kind']} ({flag['source_url']}) {flag['summary']}"
+            for flag in row.get("open_question_flags", [])
+        )
+        lines.append(
+            table_row(
+                [
+                    row["state"],
+                    row.get("settled_status", "unchecked"),
+                    cell(flags),
+                    row.get("retry_class", "none"),
+                    row.get("cache_status", "unknown"),
+                ]
+            )
+        )
     lines.extend(["", "## Triage Queue"])
     for status in (
         "site_unreachable",

@@ -50,6 +50,12 @@ class Pipeline(unittest.TestCase):
         self.client = self.enterContext(
             patch.object(runner, "CodexClient")
         ).return_value
+        self.client.completeness_and_uncertainty_check.return_value = {
+            "official_urls": [],
+            "expected_cite_tokens": [],
+            "settled_status": "settled",
+            "open_question_flags": [],
+        }
         self.client.discover_state.return_value = {
             "official_urls": [URL, REMEDY],
             "expected_cite_tokens": ["9.73.030", "9.73.060"],
@@ -160,7 +166,7 @@ class Pipeline(unittest.TestCase):
 
         self.client.discover_state.side_effect = discover
         self.http.side_effect = lambda route, url: response(
-            url, 200, BODY + DAMAGES, "text/html"
+            url, 200, BODY + " RCW 9.73.060. " + DAMAGES, "text/html"
         )
         self.client.distill_state.side_effect = distill
         self.assertEqual(self.execute(states, concurrency=3)["counts"], {"found": 3})
@@ -182,19 +188,21 @@ class Pipeline(unittest.TestCase):
         automated = threading.Event()
         active = threading.Lock()
         deadlines = []
-        original = runner.process_state
+        original = runner.StateWork.process
 
-        def process(state, brief, client, fetcher, db):
+        def process(work):
+            state = work.state
             before = worker_deadline.get()
             ready.wait()
             if state == "WA":
                 self.assertTrue(prompted.wait(5))
-                result = original(state, brief, client, fetcher, db)
+                result = original(work)
                 automated.set()
                 return result
-            result = original(state, brief, client, fetcher, db)
-            deadlines.append(worker_deadline.get() - before)
-            return result
+            try:
+                return original(work)
+            finally:
+                deadlines.append(worker_deadline.get() - before)
 
         def answer():
             self.assertTrue(active.acquire(blocking=False))
@@ -207,7 +215,7 @@ class Pipeline(unittest.TestCase):
                 active.release()
 
         with (
-            patch.object(runner, "process_state", side_effect=process),
+            patch.object(runner.StateWork, "process", process),
             patch("statute_ops.snapshot.sync_playwright"),
             patch("statute_ops.snapshot.select.select", return_value=([True], [], [])),
             patch("builtins.input", side_effect=answer),
@@ -241,11 +249,11 @@ class Pipeline(unittest.TestCase):
             page.goto.return_value.status = 200
             page.title.return_value = "Fixture"
             page.url = final
-            page.evaluate.return_value = (BODY + DAMAGES, "")
+            page.evaluate.return_value = (BODY + " RCW 9.73.060. " + DAMAGES, "")
             for status in ["found", "blocked_needs_browser"]:
                 self.assertEqual(
                     self.execute(
-                        ["GA"], concurrency=3, interactive_captcha=True, rerun=True
+                        ["GA"], concurrency=3, interactive_captcha=True, refresh=True
                     )["counts"],
                     {status: 1},
                 )
@@ -253,11 +261,13 @@ class Pipeline(unittest.TestCase):
             page.locator.assert_not_called()
         snapshot = json.loads(next(self.root.glob("snapshots/GA/*.json")).read_text())
         self.assertEqual(
-            (snapshot["final_url"], snapshot["cleaned_text"]), (final, BODY + DAMAGES)
+            (snapshot["final_url"], snapshot["cleaned_text"]),
+            (final, BODY + " RCW 9.73.060. " + DAMAGES),
         )
         self.client.distill_state.assert_called_once()
         self.client.judge_state.assert_called_once()
         self.http.assert_not_called()
+        self.client.discover_state.assert_not_called()
 
     def test_vague(self):
         """spec: Intake gate #1"""
@@ -290,7 +300,7 @@ class Pipeline(unittest.TestCase):
 
     def test_cross_process_lock(self):
         """spec: Hard caps and single-state execution #2"""
-        with runner.runner_lock():
+        with runner.runner_lock(self.db):
             p = subprocess.run(
                 [
                     sys.executable,
@@ -321,9 +331,9 @@ class Pipeline(unittest.TestCase):
         summary = self.execute(["GA", "WA"])
         self.assertEqual(summary["counts"], {"found": 1, "blocked_needs_browser": 1})
         self.assertEqual(json.loads(self.output.read_text()), summary)
-        original = self.output.read_bytes()
-        self.execute(["WA", "GA"])
-        self.assertEqual(self.output.read_bytes(), original)
+        resumed = self.execute(["WA", "GA"])
+        self.assertEqual(resumed["rows"], summary["rows"])
+        self.assertEqual(resumed["sum_state_elapsed_s"], 0)
         self.client.judge_state.assert_called_once()
         with closing(sqlite3.connect(self.db)) as conn:
             for path, data in conn.execute("select path,capture from snapshots"):
@@ -336,13 +346,15 @@ class Pipeline(unittest.TestCase):
 
     def test_companion_markdown_and_elapsed_seconds(self):
         with patch("statute_ops.runner.time") as clock:
-            clock.monotonic.side_effect = [10, 11.24, 15, 18.37]
+            clock.monotonic.side_effect = [9, 10, 11.24, 15, 18.37, 19]
+            clock.perf_counter.return_value = 1.0
             self.execute(["GA", "WA"])
         summary = json.loads(self.output.read_text())
         self.assertEqual([row["elapsed_s"] for row in summary["rows"]], [1.2, 3.4])
         report = self.output.with_suffix(".md").read_text()
         self.assertIn("Total states: 2", report)
-        self.assertIn("Total elapsed seconds: 4.6", report)
+        self.assertIn("Wall-clock seconds (latest run): 10.000", report)
+        self.assertIn("Summed state seconds (latest run): 4.610", report)
         self.assertIn("## Found (1)", report)
         self.assertIn(
             "| State | Citation | Consent | Civil remedy | Time (s) |", report
@@ -441,7 +453,11 @@ class Pipeline(unittest.TestCase):
                 "Title 720, chapter 5",
             ),
             ("La. Rev. Stat. §§ 15:1302, 15:1303", "§1302 and §1303", "Title 15"),
-            ("Colo. Rev. Stat. §§ 18-9-301 to 18-9-305 (2026)", "§ 18-9-305", "2026"),
+            (
+                "Colo. Rev. Stat. §§ 18-9-301 to 18-9-305 (2026)",
+                "§ 18-9-301, § 18-9-305",
+                "2026",
+            ),
             ("N.J. Stat. § 2A:156A-2", "§ 156A-2", "Title 2A"),
         ]
         for citation, matching, missing in cases:
@@ -491,7 +507,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
         self.client.distill_state.assert_called_once()
 
-    def test_judge_repair(self):
+    def test_judge_rejection_is_final(self):
         """spec: Schema-locked distillation and blind judge #2"""
         for field, issue in [
             (
@@ -513,16 +529,11 @@ class Pipeline(unittest.TestCase):
             rejected = dict(
                 JUDGE, verdict="reject_unsupported", issues=[issue], **{field: False}
             )
-            self.client.judge_state.side_effect = [rejected, rejected]
+            self.client.judge_state.reset_mock()
+            self.client.judge_state.return_value = rejected
             self.assertEqual(self.execute(rerun=True)["counts"], {"failed_judge": 1})
-            self.assertEqual(
-                self.client.distill_state.call_args.kwargs["feedback"], [issue]
-            )
-        corrected = copy.deepcopy(self.row)
-        corrected["columns"][1].update(source_url=REMEDY, verbatim_quote=DAMAGES)
-        self.client.distill_state.side_effect = [self.row, corrected]
-        self.client.judge_state.side_effect = [rejected, JUDGE]
-        self.assertEqual(self.execute(rerun=True)["counts"], {"found": 1})
+            self.client.judge_state.assert_called_once()
+            self.assertIsNone(self.client.distill_state.call_args.kwargs["feedback"])
 
     def test_no_distill_without_evidence(self):
         """spec: Official-text snapshot capture and usability gate #3"""
@@ -667,7 +678,10 @@ class Pipeline(unittest.TestCase):
         for column in self.row["columns"]:
             column["source_url"] = tx_url
         self.http.side_effect = lambda route, url: response(
-            url, 200, "Penal Code 16.02. " + BODY + DAMAGES, "text/html"
+            url,
+            200,
+            "Penal Code 16.02. " + BODY + " RCW 9.73.060. " + DAMAGES,
+            "text/html",
         )
         self.assertEqual(self.execute(["TX"])["counts"], {"found": 1})
         next(self.root.glob("snapshots/TX/*.json")).unlink()
@@ -689,8 +703,13 @@ class Pipeline(unittest.TestCase):
 
     def test_state_citation_formats_and_en_dash_ranges(self):
         cases = [
-            ("AK", "Alaska Stat. §§ 42.20.300–42.20.390", "Sec. 42.20.300. "),
-            ("ME", "Me. Rev. Stat. tit. 15, §§ 709–712", "§ 709. Definitions. "),
+            (
+                "AK",
+                "Alaska Stat. §§ 42.20.300–42.20.390",
+                "Sec. 42.20.300. Sec. 42.20.390. ",
+            ),
+            ("ME", "Me. Rev. Stat. tit. 15, §§ 709–712", "§ 709. Definitions. § 712. "),
+            ("MD", "Md. Code § 10–401", "§ 10-401. Definitions. "),
             ("IA", "Iowa Code § 808B.2 (2026)", "808B.2 Unlawful acts. "),
             ("NH", "RSA 570-A:2", "570-A:2 Interception. "),
             ("OR", "Or. Laws 2025 ch. 12, § 165.540", "165.540 Obtaining contents. "),
@@ -727,3 +746,343 @@ class Pipeline(unittest.TestCase):
         cased = copy.deepcopy(self.row)
         cased["columns"][0]["verbatim_quote"] = QUOTE[0].lower() + QUOTE[1:]
         self.assertEqual(validate_row(cased, self.brief, routes["WA"], self.snaps), [])
+
+    def test_complete_citation_and_hollow_gate(self):
+        for citation in (
+            "RCW 9.73.030, 9.73.999",
+            "RCW 9.73.030–9.73.999",
+            "RCW 9.73.999, § 9.73.060",
+        ):
+            self.assertIn(
+                "Citation section missing from saved text",
+                validate_row(
+                    dict(self.row, exact_citation=citation),
+                    self.brief,
+                    load_routes()["WA"],
+                    self.snaps,
+                ),
+            )
+        self.snaps[0].update(windowed=True, missing_tokens=["9.73.030"])
+        self.assertIn(
+            "Cited section missing from captured window",
+            validate_row(self.row, self.brief, load_routes()["WA"], self.snaps),
+        )
+        for prose in ("not in snapshot", "text omitted", "absent from the snapshot"):
+            self.row["overview"] = prose
+            self.assertEqual(
+                self.execute(rerun=True)["counts"], {"failed_validation": 1}
+            )
+        self.client.judge_state.assert_not_called()
+        self.client.completeness_and_uncertainty_check.assert_not_called()
+
+    def test_companion_repair_and_external_flags(self):
+        typo = "https" + REMEDY
+        self.client.discover_state.return_value["official_urls"] = [URL, typo]
+        initial = copy.deepcopy(self.row)
+        initial.update(exact_citation="RCW 9.73.030", operative_section_urls=[URL])
+        initial["columns"][1].update(
+            source_url=URL,
+            value="not_in_section",
+            verbatim_quote="",
+            finding="No remedy stated.",
+        )
+        self.client.distill_state.side_effect = [initial, self.row]
+        flag = {
+            "kind": "case_law_gloss",
+            "summary": "Review judicial interpretation",
+            "source_url": "https://example.org/opinion",
+        }
+        check = self.client.completeness_and_uncertainty_check
+        check.return_value.update(
+            official_urls=[REMEDY, URL, flag["source_url"]],
+            expected_cite_tokens=["9.73.060"],
+            settled_status="case_law_gloss",
+            open_question_flags=[flag],
+        )
+        result = self.execute(
+            flagged_judge_model="strong", flagged_judge_effort="medium"
+        )["rows"][0]
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(result["open_question_flags"], [flag])
+        check.assert_called_once()
+        self.assertEqual(check.call_args.args[-1], [typo])
+        self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(self.client.distill_state.call_count, 2)
+        self.client.judge_state.assert_called_once()
+        self.assertEqual(
+            self.client.judge_state.call_args.kwargs,
+            {"model": "strong", "effort": "medium"},
+        )
+        self.assertNotIn(flag["source_url"], str(self.client.judge_state.call_args))
+        self.assertNotIn(flag["source_url"], str(self.client.distill_state.call_args))
+        self.assertIn(flag["summary"], self.output.with_suffix(".md").read_text())
+
+    def test_single_judge_routing(self):
+        check = self.client.completeness_and_uncertainty_check
+        for consent, status, expected in [
+            ("all_parties", "settled", "basic"),
+            ("other", "settled", "strong"),
+            ("mixed", "settled", "strong"),
+            ("not_in_section", "settled", "strong"),
+            ("one_party", "scope_gap", "strong"),
+            ("one_party", "no_state_statute", "strong"),
+            ("one_party", "conflicting_provisions", "strong"),
+        ]:
+            check.return_value.update(settled_status=status)
+            self.row["columns"][0]["value"] = consent
+            self.client.reset_mock()
+            result = self.execute(
+                rerun=True, judge_model="basic", flagged_judge_model="strong"
+            )["rows"][0]
+            self.assertEqual(result["models"]["judge"]["model"], expected)
+            check.assert_called_once()
+            self.client.judge_state.assert_called_once()
+        self.client.reset_mock()
+        row = self.execute(rerun=True, fast_unchecked=True)["rows"][0]
+        self.assertEqual(row["settled_status"], "unchecked")
+        self.assertEqual(
+            row["models"]["judge"]["model"], runner.C.DEFAULT_FLAGGED_JUDGE_MODEL
+        )
+        check.assert_not_called()
+        self.client.judge_state.assert_called_once()
+
+    def test_companion_cap_and_failed_search(self):
+        self.http.side_effect = lambda route, url: response(
+            url, 200, BODY + " RCW 9.73.060. " + DAMAGES, "text/html"
+        )
+        check = self.client.completeness_and_uncertainty_check
+        check.return_value["official_urls"] = [URL + str(i) for i in range(5)]
+        row = self.execute()["rows"][0]
+        self.assertEqual(len(row["snapshot_ids"]), 5)
+        self.assertEqual(row["settled_status"], "scope_gap")
+        self.assertEqual(self.http.call_count, 5)
+        self.client.reset_mock()
+        check.side_effect = runner.SearchlessDiscoveryError("No completed web search")
+        row = self.execute(rerun=True)["rows"][0]
+        check.assert_called_once()
+        self.assertEqual(row["settled_status"], "unchecked")
+        self.assertNotEqual(row["status"], "found")
+        self.client.judge_state.assert_not_called()
+
+    def test_reuse_refresh_and_stale(self):
+        first = self.execute()["rows"][0]
+        self.http.reset_mock()
+        self.client.reset_mock()
+        reused = self.execute(rerun=True)["rows"][0]
+        self.assertEqual(reused["snapshot_ids"], first["snapshot_ids"])
+        self.assertEqual(reused["cache_status"], "reused_disk")
+        self.http.assert_not_called()
+        self.client.discover_state.assert_not_called()
+        self.client.distill_state.assert_called_once()
+        self.client.reset_mock()
+        original = self.http.side_effect
+        self.http.side_effect = lambda route, url: response(
+            url, 200, original(route, url).text.replace(" ", "  "), "text/html"
+        )
+        unchanged = self.execute(refresh=True)["rows"][0]
+        self.assertEqual(unchanged["cache_status"], "unchanged")
+        self.assertNotEqual(unchanged["snapshot_ids"], first["snapshot_ids"])
+        self.assertFalse(self.client.method_calls)
+        self.http.side_effect = lambda route, url: response(
+            url, 200, original(route, url).text + " Revised text.", "text/html"
+        )
+        changed = self.execute(refresh=True)["rows"][0]
+        self.assertEqual(changed["cache_status"], "refreshed")
+        self.client.judge_state.assert_called_once()
+        self.client.discover_state.assert_not_called()
+        self.http.side_effect = lambda route, url: response(url, 500, "", "text/html")
+        stale = self.execute(refresh=True)["rows"][0]
+        self.assertEqual(stale["snapshot_ids"], changed["snapshot_ids"])
+        self.assertEqual(stale["cache_status"], "stale_unreachable")
+        self.assertEqual(stale["retry_class"], "transient_retryable")
+        self.assertNotEqual(stale["status"], "found")
+        self.client.judge_state.assert_called_once()
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(
+                db.execute(
+                    "select count(distinct content_sha256) from snapshots where json_extract(capture,'$.usability_ok')=1"
+                ).fetchone()[0],
+                4,
+            )
+            metrics = json.loads(
+                db.execute(
+                    "select detail from attempts where stage='metrics' order by id desc"
+                ).fetchone()[0]
+            )
+            for key in (
+                "discover_s",
+                "fetch_s",
+                "distill_s",
+                "completeness_s",
+                "judge_s",
+                "models",
+                "retry_class",
+                "completeness_calls",
+                "discover_search_count",
+            ):
+                self.assertEqual(stale[key], metrics[key])
+
+    def test_startup_verifies_once_and_lock_is_per_directory(self):
+        from statute_ops import db
+
+        self.execute()
+        with (
+            runner.runner_lock(self.db),
+            runner.runner_lock(self.root / "separate" / "run.db"),
+            self.assertRaisesRegex(ValueError, "Concurrency"),
+            runner.runner_lock(self.root / "another.db"),
+        ):
+            self.fail()
+        survey = db.SurveyDB(self.db)
+        self.addCleanup(survey.conn.close)
+        survey.start(self.brief.model_dump_json(), ["WA"])
+        with patch.object(db, "verified_bundle", wraps=db.verified_bundle) as verify:
+            survey.verify_found_states()
+            self.assertTrue(survey.finished("WA"))
+            self.assertTrue(survey.finished("WA"))
+            verify.assert_called_once()
+
+    def test_gated_entry_once_with_saved_hint(self):
+        entry = load_routes()["TN"].entry_url
+        self.execute(["TN"])
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute(
+                "insert into attempts(run,state,stage,detail) values (1,'TN','discovery_result',?)",
+                (json.dumps({"expected_cite_tokens": ["39-13-601"]}),),
+            )
+        self.browser.side_effect = None
+        self.browser.return_value = (
+            entry,
+            200,
+            "",
+            "Verify you are human",
+            "lexis-captcha",
+        )
+        self.execute(["TN"], rerun=True, interactive_captcha=True)
+        self.browser.assert_called_once_with(
+            load_routes()["TN"], entry, ["39-13-601"], human=True
+        )
+        self.client.discover_state.assert_not_called()
+
+    def test_legacy_four_table_migration_and_changed_brief(self):
+        first = self.execute()["rows"][0]
+        legacy = self.brief.model_dump_json(
+            exclude={"columns": {"__all__": {"core", "baseline_rule"}}}
+        )
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE runs DROP COLUMN wall_elapsed_s")
+            db.execute("ALTER TABLE runs DROP COLUMN sum_state_elapsed_s")
+            db.execute("ALTER TABLE snapshots DROP COLUMN content_sha256")
+            db.execute("UPDATE runs SET brief=?", (legacy,))
+            db.execute(
+                "UPDATE state_results SET brief=?,result=json_remove(result,'$.snapshot_ids','$.settled_status')",
+                (legacy,),
+            )
+        old = runner.summarize_db(self.db)
+        self.assertIsNone(old["wall_elapsed_s"])
+        self.assertEqual(old["rows"][0]["settled_status"], "unchecked")
+        self.client.reset_mock()
+        result = self.execute(refresh=True)["rows"][0]
+        self.assertEqual(result["cache_status"], "refreshed")
+        self.assertEqual(result["exact_citation"], first["exact_citation"])
+        self.client.discover_state.assert_not_called()
+        self.client.judge_state.assert_called_once()
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(
+                {
+                    r[0]
+                    for r in db.execute(
+                        "select name from sqlite_master where type='table'"
+                    )
+                },
+                {"runs", "attempts", "snapshots", "state_results"},
+            )
+            self.assertEqual(db.execute("pragma integrity_check").fetchone(), ("ok",))
+
+    def test_partial_refresh_timeout_preserves_whole_bundle(self):
+        first = self.execute()["rows"][0]
+        original = self.http.side_effect
+
+        def interrupted(route, url):
+            if url == REMEDY:
+                raise runner.StateDeadlineExpired("state deadline")
+            return original(route, url)
+
+        self.http.side_effect = interrupted
+        row = self.execute(refresh=True)["rows"][0]
+        self.assertEqual(row["cache_status"], "stale_unreachable")
+        self.assertEqual(row["snapshot_ids"], first["snapshot_ids"])
+        self.assertEqual(row["status"], "timeout")
+        self.http.side_effect = original
+        self.assertEqual(self.execute(refresh=True)["counts"], {"found": 1})
+
+    def test_cli_options(self):
+        with patch.object(runner, "run_pipeline") as run:
+            runner.main(
+                [
+                    "--topic-preset",
+                    "wiretapping",
+                    "--states",
+                    "WA",
+                    "--db",
+                    str(self.db),
+                    "--snapshots-dir",
+                    str(self.root),
+                    "--output-json",
+                    str(self.output),
+                    "--fast-unchecked",
+                    "--refresh",
+                    "--judge-model",
+                    "basic",
+                    "--flagged-judge-model",
+                    "strong",
+                    "--flagged-judge-effort",
+                    "medium",
+                ]
+            )
+        self.assertEqual(
+            run.call_args.kwargs,
+            {
+                "refresh": True,
+                "fast_unchecked": True,
+                "judge_model": "basic",
+                "flagged_judge_model": "strong",
+                "flagged_judge_effort": "medium",
+            },
+        )
+
+    def test_actual_search_event_counts_across_calls(self):
+        from statute_ops.codex_client import CodexClient
+
+        outputs = iter(
+            [
+                self.client.discover_state.return_value,
+                self.row,
+                self.client.completeness_and_uncertainty_check.return_value,
+                JUDGE,
+            ]
+        )
+
+        def invoke(cmd, **kwargs):
+            out = next(outputs)
+            Path(cmd[cmd.index("-o") + 1]).write_text(json.dumps(out))
+            count = 2 if "notes" in out else 1 if "settled_status" in out else 0
+            self.assertEqual("--search" in cmd, bool(count))
+            event = {
+                "type": "item.completed",
+                "item": {"type": "web_search", "query": "fixture search"},
+            }
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout=(json.dumps(event) + "\n") * count
+            )
+
+        with (
+            patch.object(runner, "CodexClient", CodexClient),
+            patch("subprocess.run", side_effect=invoke),
+        ):
+            row = self.execute()["rows"][0]
+        self.assertEqual(row["status"], "found")
+        self.assertEqual(row["search_count"], 3)
+        self.assertEqual(row["discover_search_count"], 2)
+        self.assertEqual(row["completeness_search_count"], 1)
+        self.assertEqual(row["completeness_calls"], 1)

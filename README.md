@@ -9,11 +9,13 @@ State legislature websites break standard web scrapers and research agents in in
 1. **Intake gate:** Rejects vague, single-state, or broad common-law prompts before any network or model call. Locks a structured brief with `conduct_scope`, `exclusions`, `universality`, and required columns.
 2. **Official-text capture:** Fetches official legislature URLs (guided by [sources.json](sources.json)) via HTTP, `pdftotext` extraction, or local Chrome Playwright fallback. Saves cleaned text and SHA-256 metadata to disk, and rejects JS shells, soft-404s, CAPTCHAs, and session-law bills before any model sees them.
 3. **Schema-locked distillation:** Extracts structured column values, findings, and verbatim quotes strictly from the saved operative bundle (up to 5 official sections per state).
-4. **Deterministic checks and blind judge:** Verifies that every cited URL was fetched, every quote appears verbatim in the snapshot, and the statute fits the locked conduct scope before marking a state `found`.
+4. **Evidence checks.** Python checks every cited section and range endpoint, each source URL and each quote. It rejects findings that admit the operative text is missing.
+5. **Completeness and open questions.** One separate search looks for companion provisions and legal uncertainty. Python fetches new official provisions and extracts the row again once if the bundle grows. Court opinions and guides can support warnings only.
+6. **Blind review.** One judge sees the locked brief, statutory row and official text. A `found` row passed that review. Read its settled status and open questions before relying on it.
 
 ## Sample output
 
-See [examples/wiretapping-sample.json](examples/wiretapping-sample.json) for a 5-state wiretapping run (`AL`, `GA`, `NY`, `TX`, `WA`). It shows all three outcomes from the verification pipeline:
+The historical example predates the completeness check. See [examples/wiretapping-sample.json](examples/wiretapping-sample.json) for a 5-state wiretapping run (`AL`, `GA`, `NY`, `TX`, `WA`). It shows all three outcomes from the verification pipeline:
 
 - **3 `found` states (`AL`, `NY`, `WA`):** Verified official citations, `operative_section_urls`, structured column values, and verbatim statutory quotes.
 - **1 `blocked_needs_browser` (`GA`):** Official Lexis publisher gated by CAPTCHA, recorded cleanly instead of falling back to stale aggregators or search snippets.
@@ -44,10 +46,23 @@ python -m statute_ops.runner \
 
 Every run writes both the JSON dataset (`survey_output.json`) and a companion Markdown summary (`survey_output.md`) with hyperlinked official citations, per-state timing, and a grouped triage queue (separating `blocked_needs_browser`, `site_unreachable` transitory outages, `failed_validation`, `failed_judge`, and `unusable_source`).
 
-Run the offline test suite:
+## Rechecking states
+
+Use the same database and brief to resume. The runner skips completed states and checks the integrity of found rows before resuming. Only one process can write in a database directory at a time.
+
+- `--rerun` reviews verified disk captures again. It skips initial discovery and retrieval when usable evidence exists. The completeness check can still add new official sources.
+- `--refresh` revisits known official URLs. It takes precedence over `--rerun`. When normalized text, destinations and brief match an approved row, Python reuses the answer without model calls. A checked run still checks a previously unchecked row. A failed refresh retains the old evidence and marks it `stale_unreachable`.
+- `--fast-unchecked` skips the external check and labels newly processed rows `unchecked`. It still requires blind review for new findings.
+- `--judge-model` overrides `STATUTE_OPS_JUDGE_MODEL` (default `gpt-6-luna`). `--flagged-judge-model` overrides `STATUTE_OPS_FLAGGED_JUDGE_MODEL` (default `gpt-6.3-astra`). `--flagged-judge-effort` defaults to `low`. Open questions, any status other than `settled`, or a core value of `mixed`, `other` or `not_in_section` send the row directly to the flagged judge.
+- `--interactive-captcha` requires explicit operator approval. The operator handles challenges. Unattended runs stop at CAPTCHA gates.
+
+The report separates wall-clock seconds from the sum of state durations for the latest invocation. Rows can include earlier checkpoints. Review the cache status, retry class and open questions for each state. A refresh that skips model calls carries forward the previous legal review and cannot detect a new court decision on unchanged statutory text.
+
+Run the offline checks:
 
 ```bash
-python -m unittest discover
+python -m unittest discover -s tests
+.venv/bin/ruff check statute_ops tests
 ```
 
 ## Repository layout

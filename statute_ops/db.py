@@ -4,31 +4,57 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from .constants import STATUS_ENUM
+from .constants import MAX_OPERATIVE_SNAPSHOTS_PER_STATE, STATUS_ENUM
+from .snapshot import content_hash
+from .sources import is_official_url
 
 
-def snapshots_intact(conn, state, run, result):
-    needed = {result["start_of_act_url"], *result["operative_section_urls"]}
-    for digest, path, capture in conn.execute(
-        "SELECT sha256,path,capture FROM snapshots WHERE run=? AND state=?",
-        (run, state),
+def verified_bundle(conn, state, run, result):
+    # Reused bundles may span runs. Old results implicitly reference their run.
+    ids = result.get("snapshot_ids", [])
+    if len(ids) > MAX_OPERATIVE_SNAPSHOTS_PER_STATE:
+        return []
+    condition = "sha256 IN (" + ",".join("?" for _ in ids) + ")" if ids else "run=?"
+    bundle = []
+    for digest, path in conn.execute(
+        "SELECT sha256,path FROM snapshots WHERE state=? AND "
+        + condition
+        + " AND json_extract(capture,'$.usability_ok')=1 ORDER BY rowid",
+        (state, *(ids or [run])),
     ):
-        saved = json.loads(capture)
-        if not saved["usability_ok"]:
-            continue
         try:
             disk = json.loads(Path(path).read_text())
         except (OSError, ValueError):
-            return False
+            return []
         if not isinstance(disk, dict) or disk.pop("sha256", None) != digest:
-            return False
+            return []
         if (
             hashlib.sha256(json.dumps(disk, sort_keys=True).encode()).hexdigest()
             != digest
+            or disk["state"] != state
+            or not disk["usability_ok"]
+            or not all(
+                is_official_url(state, disk[k]) for k in ("requested_url", "final_url")
+            )
         ):
-            return False
-        needed.difference_update((disk["requested_url"], disk["final_url"]))
-    return not needed
+            return []
+        bundle.append(
+            dict(disk, sha256=digest, content_sha256=content_hash(disk["cleaned_text"]))
+        )
+    if len(bundle) > MAX_OPERATIVE_SNAPSHOTS_PER_STATE or (
+        ids and len(bundle) != len(ids)
+    ):
+        return []
+    urls = {s[k] for s in bundle for k in ("requested_url", "final_url")}
+    needed = set(result.get("operative_section_urls", []))
+    if "start_of_act_url" in result:
+        needed.add(result["start_of_act_url"])
+        needed.update(c["source_url"] for c in result["columns"])
+    return bundle if needed <= urls else []
+
+
+def snapshots_intact(conn, state, run, result):
+    return bool(verified_bundle(conn, state, run, result))
 
 
 class SurveyDB:
@@ -50,7 +76,28 @@ class SurveyDB:
                 id INTEGER PRIMARY KEY, run INTEGER REFERENCES runs, state TEXT, stage TEXT, detail TEXT);
         """)
 
+        with self.conn:
+            for table, column, kind in (
+                ("runs", "wall_elapsed_s", "REAL"),
+                ("runs", "sum_state_elapsed_s", "REAL"),
+                ("snapshots", "content_sha256", "TEXT"),
+            ):
+                if column not in {
+                    r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")
+                }:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+    def record_times(self, wall, total):
+        with self.conn:
+            self.conn.execute(
+                "UPDATE runs SET wall_elapsed_s=?, sum_state_elapsed_s=? WHERE id=?",
+                (wall, total, self.run),
+            )
+
     def start(self, brief, states):
+        self.verified = {}
+        self.previous = {}
+        self.finished_states = set()
         self.brief = brief
         with self.lock, self.conn:
             self.run = self.conn.execute(
@@ -59,41 +106,88 @@ class SurveyDB:
             ).lastrowid
 
     def verify_found_states(self):
-        states = self.conn.execute(
-            "SELECT state FROM state_results WHERE brief=? AND status='found'",
+        rows = self.conn.execute(
+            "SELECT state,run,status,result FROM state_results WHERE brief=?",
             (self.brief,),
         ).fetchall()
-        for (state,) in states:
-            self.finished(state)
+        for state, run, status, data in rows:
+            result = json.loads(data)
+            if status == "found":
+                bundle = verified_bundle(self.conn, state, run, result)
+                if not bundle:
+                    with self.conn:
+                        self.conn.execute(
+                            "DELETE FROM state_results WHERE brief=? AND state=?",
+                            (self.brief, state),
+                        )
+                    continue
+                self.verified[state] = bundle
+                self.previous[state] = result
+            self.finished_states.add(state)
 
     def finished(self, state):
-        row = self.conn.execute(
-            "SELECT run,status,result FROM state_results WHERE brief=? AND state=?",
-            (self.brief, state),
-        ).fetchone()
-        if row is None or row[1] != "found":
-            return row is not None
-        if snapshots_intact(self.conn, state, row[0], json.loads(row[2])):
-            return True
-        # The runner also exports on interruption. Retire the invalid checkpoint
-        # before fetching its replacement, while preserving its audit trail.
-        with self.lock, self.conn:
-            self.conn.execute(
-                "DELETE FROM state_results WHERE brief=? AND state=?",
-                (self.brief, state),
-            )
-        return False
+        return state in self.finished_states
+
+    def prior_bundle(self, state, legacy_key):
+        if state in self.verified:
+            return self.verified[state]
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT run,result FROM state_results WHERE state=? AND brief IN (?,?) ORDER BY brief=? DESC LIMIT 1",
+                (state, self.brief, legacy_key, self.brief),
+            ).fetchone()
+            if row:
+                bundle = verified_bundle(self.conn, state, row[0], json.loads(row[1]))
+                if bundle:
+                    return bundle
+            latest = self.conn.execute(
+                "SELECT max(s.run) FROM snapshots s JOIN runs r ON r.id=s.run "
+                "WHERE s.state=? AND r.brief IN (?,?) AND json_extract(s.capture,'$.usability_ok')=1",
+                (state, self.brief, legacy_key),
+            ).fetchone()[0]
+            return verified_bundle(self.conn, state, latest, {}) if latest else []
+
+    def rejected_urls(self, state, legacy_key):
+        with self.lock:
+            last = self.conn.execute(
+                "SELECT max(run) FROM attempts JOIN runs ON runs.id=attempts.run "
+                "WHERE state=? AND brief IN (?,?) AND stage='discovery_result'",
+                (state, self.brief, legacy_key),
+            ).fetchone()[0]
+            return [
+                url
+                for (detail,) in self.conn.execute(
+                    "SELECT detail FROM attempts WHERE state=? AND run=? AND stage='discovery_result'",
+                    (state, last),
+                )
+                for url in json.loads(detail).get("official_urls", [])
+                if not is_official_url(state, url)
+            ]
+
+    def hints(self, state, legacy_key):
+        with self.lock:
+            hints = []
+            for (detail,) in self.conn.execute(
+                "SELECT detail FROM attempts JOIN runs ON runs.id=attempts.run "
+                "WHERE state=? AND brief IN (?,?) AND stage IN ('discovery_result','completeness_result') ORDER BY attempts.id DESC",
+                (state, self.brief, legacy_key),
+            ):
+                tokens = json.loads(detail).get("expected_cite_tokens")
+                if tokens:
+                    hints.extend(tokens)
+        return list(dict.fromkeys(hints))
 
     def capture(self, snapshot, path):
         with self.lock, self.conn:
             self.conn.execute(
-                "INSERT INTO snapshots VALUES (?,?,?,?,?)",
+                "INSERT INTO snapshots(sha256,run,state,path,capture,content_sha256) VALUES (?,?,?,?,?,?)",
                 (
                     snapshot["sha256"],
                     self.run,
                     snapshot["state"],
                     str(path.resolve()),
                     json.dumps(snapshot),
+                    content_hash(snapshot["cleaned_text"]),
                 ),
             )
 

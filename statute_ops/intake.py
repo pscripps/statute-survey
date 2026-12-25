@@ -40,6 +40,13 @@ class ColumnSpec(Locked):
     question: Text
     allowed_values: Annotated[tuple[Text, ...], Field(min_length=1)]
     allow_other: bool = False
+    core: bool = False
+    baseline_rule: Text | None = None
+
+    @property
+    def buckets(self):
+        extra = ("other", "not_in_section") if self.allow_other else ()
+        return list(dict.fromkeys((*self.allowed_values, *extra)))
 
 
 class ResearchBrief(Locked):

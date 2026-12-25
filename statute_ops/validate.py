@@ -10,6 +10,62 @@ def normalize(text):
     return " ".join(text.translate(QUOTE_TRANSLATION).split())
 
 
+def citation_tokens(citation, evidence=""):
+    # Preserve hyphens within identifiers, expand abbreviated range endpoints.
+    # Some publishers print an en dash inside the section identifier.
+    # Treat it as an internal hyphen only when the full identifier is present.
+    citation = re.sub(
+        r"\b\d+[A-Za-z]*–\d+[A-Za-z]*\b",
+        lambda m: (
+            normalize(m[0]) if section_present(normalize(m[0]), evidence) else m[0]
+        ),
+        citation,
+    )
+    citation = normalize(re.sub(r"[–—]|\s+-\s+", " through ", citation))
+    citation = re.sub(r"\(\s*(?:[a-zA-Z0-9]+|\d{4}[-/]\d{2,4})\s*\)", "", citation)
+    # In a dotted range the separator can also be an ASCII hyphen.
+    citation = re.sub(r"(\d+\.\d+(?:\.\d+)*?)-(?=\d+\.\d+)", r"\1 through ", citation)
+    previous = ""
+    for part in citation.split(";"):
+        part = re.sub(
+            r"\b(?:tit(?:le)?\.?|ch(?:apter)?\.?|laws)\s+\d+[A-Za-z]*",
+            "",
+            part,
+            flags=re.IGNORECASE,
+        )
+        part = re.sub(
+            r"^\s*\d+[A-Za-z]*\s+(?=[A-Z][A-Za-z.]*\s*(?:§|\d|[A-Z]))", "", part
+        )
+        for match in re.finditer(
+            r"(?<!\w)\.?\d+[A-Za-z]*(?:[.:/\-][\dA-Za-z]+)*", part
+        ):
+            token = match[0]
+            if token.startswith(".") and "." in previous:
+                token = previous.rsplit(".", 1)[0] + token
+            elif (
+                token.isdigit()
+                and "-" in previous
+                and re.search(
+                    r"(?:through|to)\s*$", part[: match.start()], re.IGNORECASE
+                )
+            ):
+                token = previous.rsplit("-", 1)[0] + "-" + token
+            previous = token
+            yield token.casefold()
+
+
+def section_present(token, text):
+    variants = {token}
+    if "/" in token or (":" in token and "-" not in token.split(":")[0]):
+        variants.add(re.split(r"[:/]", token)[-1])
+    return any(
+        re.search(
+            r"(?<![\w.\-:/])" + re.escape(v) + r"(?!\w|[.\-:/]\d)", text, re.IGNORECASE
+        )
+        for v in variants
+    )
+
+
 def validate_row(row, brief, route, snapshots):
     errors = []
     texts = {
@@ -29,27 +85,33 @@ def validate_row(row, brief, route, snapshots):
     for url in urls:
         if url not in texts:
             errors.append(f"Unfetched operative URL {url}")
-    combined = " ".join(texts[url] for url in urls if url in texts)
-    raw_citation = re.sub(r"[–—]", " ", row["exact_citation"])
-    citation = re.sub(r"\(\s*\d{4}\s*\)", "", normalize(raw_citation))
-    # A section marker or code name can follow a standalone title number.
-    citation = re.split(
-        r"§+|\bsections?\b|\bsecs?\.", citation, maxsplit=1, flags=re.IGNORECASE
-    )[-1]
-    citation = re.sub(r"^\s*\d+[A-Za-z]*\s+(?=[A-Z])", "", citation)
-    tokens = re.findall(r"\d+[A-Za-z]*(?:[.:/\-][\dA-Za-z]+)*", citation)
-    if not any(
-        re.search(
-            r"(?<![\w.\-])" + re.escape(section) + r"(?!\w|[.\-]\d)",
-            combined,
-            re.IGNORECASE,
-        )
-        for token in tokens
-        for section in {token, re.split(r"[:/]", token)[-1]}
-    ):
+    combined = " ".join(dict.fromkeys(texts.values()))
+    tokens = set(citation_tokens(row["exact_citation"], combined))
+    if not tokens or not all(section_present(t, combined) for t in tokens):
         errors.append("Citation section missing from saved text")
+    missing, covered = set(), set()
+    for snap in snapshots:
+        if not snap["usability_ok"] or snap["final_url"] not in texts:
+            continue
+        if snap.get("windowed") or snap.get("missing_tokens"):
+            for hint in snap.get("missing_tokens", []):
+                missing.update(citation_tokens(hint, combined))
+            for hint in snap.get("matched_tokens", []):
+                covered.update(citation_tokens(hint, combined))
+        else:
+            covered.update(
+                t for t in tokens if section_present(t, normalize(snap["cleaned_text"]))
+            )
+    if tokens & (missing - covered):
+        errors.append("Cited section missing from captured window")
 
     def prose(text, cap, label):
+        if re.search(
+            r"\b(?:(?:not (?:included |present |available )?in|absent from|missing from) (?:the |this |saved |captured )*(?:snapshot|capture|excerpt)|(?:operative )?text (?:is |was )?(?:omitted|absent|missing|unavailable))\b",
+            normalize(text),
+            re.IGNORECASE,
+        ):
+            errors.append(f"{label}: operative text absent")
         if not text.strip() or len(text.split()) > cap or "—" in text:
             errors.append(f"Invalid {label} prose")
 
@@ -61,11 +123,7 @@ def validate_row(row, brief, route, snapshots):
     for col in row["columns"]:
         name, value, url = col["name"], col["value"], col["source_url"]
         spec = specs.get(name)
-        if (
-            spec
-            and value not in spec.allowed_values
-            and not (spec.allow_other and value in {"other", "not_in_section"})
-        ):
+        if spec and value not in spec.buckets:
             errors.append(f"{name}: invalid value {value}")
         if not is_official_url(route.state, url) or url not in texts:
             errors.append(f"{name}: unsupported source URL")

@@ -150,34 +150,99 @@ def amendment_markup(soup):
     )
 
 
+def content_hash(text):
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
+
+def block_text(soup):
+    for node in soup.find_all(
+        [
+            "address",
+            "article",
+            "aside",
+            "blockquote",
+            "br",
+            "div",
+            "dl",
+            "dt",
+            "dd",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "li",
+            "p",
+            "pre",
+            "section",
+            "table",
+            "tr",
+            "td",
+            "hr",
+        ]
+    ):
+        node.insert(0, "\n")
+        node.append("\n")
+    return "\n".join(
+        line.strip() for line in soup.get_text().splitlines() if line.strip()
+    )
+
+
 def section_window(text, tokens):
-    if len(text) <= C.MAX_SECTION_TEXT_CHARS:
-        return text
-    # Prefer a numbered heading over an incidental cross-reference near the end
-    # of a title. The last heading usually follows the table of contents.
+    limit = C.MAX_SECTION_TEXT_CHARS
+    windowed = len(text) > limit
     normalized = text.translate(DASHES)
-    centers = set()
-    for pattern in section_patterns(tokens):
-        headings = re.finditer(
-            r"(?im)^\s*(?:(?:section|sec\.|§)\s*)?" + pattern, normalized
-        )
-        match = next(reversed(list(headings)), None)
-        if match is None:
+    matches = {}
+    for token in dict.fromkeys(tokens):
+        pattern = next(section_patterns([token]), None)
+        if not pattern:
+            continue
+        if not windowed:
             match = re.search(pattern, normalized, re.IGNORECASE)
-        if match:
-            centers.add(match.start())
-    centers = sorted(centers)
-    if not centers:
-        return text[: C.MAX_SECTION_TEXT_CHARS]
-    width = (C.MAX_SECTION_TEXT_CHARS - 5 * len(centers)) // len(centers)
-    windows = []
-    end = 0
-    for center in centers:
-        start = max(end, center - min(1000, width // 4))
-        stop = min(len(text), center + width - min(1000, width // 4))
-        windows.append(text[start:stop])
-        end = stop
-    return "\n[…]\n".join(windows)
+            if match:
+                matches[token] = match.start()
+            continue
+        # Prefer line headings over later inline cross-references. Some PDF
+        # extractors preserve a section marker but lose the preceding break.
+        marker = r"(?:\bsection\b|\bsec\.|§+)\s*"
+        for prefix in (rf"^[^\S\n]*(?:{marker})?", marker):
+            for match in re.finditer(
+                prefix + pattern, normalized, re.IGNORECASE | re.MULTILINE
+            ):
+                matches[token] = match.start()
+            if token in matches:
+                break
+    if windowed:
+        # Coalesce neighboring headings before allocating the remaining context.
+        centers = sorted(set(matches.values()))
+        separator = "\n[…]\n"
+        width = max(
+            1, (limit + len(separator)) // max(1, len(centers)) - len(separator)
+        )
+        groups = []
+        for center in centers:
+            if groups and center - groups[-1][-1] <= width:
+                groups[-1].append(center)
+            else:
+                groups.append([center])
+        intervals = []
+        for group in groups:
+            size = width * len(group)
+            start = max(0, min(group[0] - min(1000, width // 4), len(text) - size))
+            stop = start + size
+            if intervals and start <= intervals[-1][1]:
+                left, right = intervals.pop()
+                start, stop = left, max(right, stop)
+            intervals.append((start, stop))
+        if intervals:
+            text = separator.join(text[a:b] for a, b in intervals)
+        text = text[:limit]
+    return text, {
+        "windowed": windowed,
+        "matched_tokens": list(matches),
+        "missing_tokens": [t for t in tokens if t not in matches],
+    }
 
 
 def pdf_text(body):
@@ -359,13 +424,24 @@ class SnapshotFetcher:
         search_attempted = False
         document_prompt_available = False
         deadline = time.monotonic() + min(12, C.PLAYWRIGHT_TIMEOUT_MS / 1000)
+        retried_navigation = False
         while True:
             if gated_navigation and not human:
                 return url, 0, "", "", "lexis-captcha"
-            text, markup = page.evaluate("""() => [
+            try:
+                text, markup = page.evaluate("""() => [
                 document.body?.innerText || "",
                 document.body?.querySelector("del,s,strike,ins") ? document.body.outerHTML : ""
             ]""")
+            except BrowserError as exc:
+                if (
+                    retried_navigation
+                    or "execution context was destroyed" not in str(exc).lower()
+                ):
+                    raise
+                retried_navigation = True
+                page.wait_for_load_state("domcontentloaded")
+                continue
             ok, reason = validate_snapshot_text(
                 status, text, page.url, tokens, human=human
             )
@@ -417,7 +493,7 @@ class SnapshotFetcher:
     ):
         if not is_official_url(state, final):
             raise RestrictedRedirect("Unofficial capture destination")
-        text = section_window(text, tokens)
+        text, window = section_window(text, tokens)
         ok, why = validate_snapshot_text(status, text, final, tokens, human=human)
         if why not in {"unreachable", "bot-block", "lexis-captcha"} or (
             status == 0 and reason == "lexis-captcha"
@@ -448,7 +524,7 @@ class SnapshotFetcher:
         os.replace(f.name, path)
         if self.on_capture:
             self.on_capture(record, path)
-        return json.loads(path.read_text())
+        return dict(record, **window, content_sha256=content_hash(text))
 
     def _human_capture(self, route, url, tokens):
         with ExitStack() as session:
@@ -507,16 +583,17 @@ class SnapshotFetcher:
                 except (OSError, subprocess.SubprocessError):
                     text = ""
             else:
-                html = res.content.decode(
-                    res.charset_encoding or route.encoding or "utf-8", "replace"
-                )
+                encoding = route.encoding or res.charset_encoding or "utf-8"
+                if encoding.lower() in {"iso-8859-1", "latin1"}:
+                    encoding = "windows-1252"
+                html = res.content.decode(encoding, "replace")
                 soup = BeautifulSoup(html, "html.parser")
                 title = soup.title.get_text(strip=True) if soup.title else ""
                 for node in soup.select("script,style,nav,header,footer"):
                     node.decompose()
                 if amendment_markup(soup):
                     reason = "non_codified_bill_markup"
-                text = soup.get_text(" ", strip=True)
+                text = block_text(soup)
             record = self._save(
                 state,
                 url,
@@ -534,8 +611,7 @@ class SnapshotFetcher:
             return self._human_capture(route, url, tokens)
         if (
             barrier in {"js-required", "unreachable", "bot-block"}
-            or record["usability_reason"]
-            in {"missing expected section", "navigation-only"}
+            or record["usability_reason"] == "navigation-only"
             and record["fetch_tier"] == "direct_http"
         ) and record["http_status"] in (0, 403, 200, 502, 503, 504):
             if (

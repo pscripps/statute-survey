@@ -18,8 +18,8 @@ The pipeline rejects vague, broad common-law, or single-state prompts before any
 2. `"what do the states say about negligence?"` -> rejected as a broad common-law subject not anchored to a discrete multi-state statute.
 3. `"does Washington have a privacy law?"` -> rejected as a single-state query.
 
-### Hard caps and single-state execution
-Python enforces a 50-state cap and per-state timeouts. One runner owns the process lock. Within that runner, `--concurrency` accepts 1 through 5 states (default 1). Requests to each host are serialized and spaced, and each state checkpoints to SQLite.
+### Hard caps and concurrent execution
+Python enforces a 50-state cap and per-state timeouts. Each runner holds a lock keyed by the resolved database directory. Independent directories can run concurrently. Within that runner, `--concurrency` accepts 1 through 5 states (default 1). Requests to each host are serialized and spaced, and each state checkpoints to SQLite.
 1. A run requesting 51 states -> refused before any network call or database write.
 2. Two runner processes targeting the same database directory -> second process exits immediately with a concurrency lock error.
 
@@ -36,3 +36,28 @@ Schema-locked Codex CLI calls distill uniform structured rows strictly from save
 1. Distilled row cites an unfetched URL, misses a required column, or has a non-verbatim quote -> deterministic validator rejects the row.
 2. Distilled row cites an adjacent off-topic statute (voyeurism for wiretapping) or overstates statutory exceptions -> blind judge rejects the row (`rejected_off_topic` or `failed_judge`).
 3. Valid official operative bundle passes deterministic checks and blind-judge verification -> persisted as `found` in SQLite and exported to a deterministic JSON summary.
+
+
+### Scope and evidence
+
+Each column can set `core` (default false) and `baseline_rule` (default null). Wiretapping marks consent, criminal penalty and civil remedy as core. Consent describes ordinary private recording by a participant. Officer-directed exceptions and offense grading do not set the consent label.
+
+Preserve HTML block boundaries and use registry encoding before response charset. Treat ISO-8859-1 as Windows-1252. Slice large documents at section headings, merging neighboring windows under the text cap. Keep window matches and misses in memory. A missing expected section alone does not trigger automatic browser escalation. Retry a destroyed browser execution context once after DOM load. An approved gated visit uses saved citation hints and one entry attempt without discovery. Never automate a challenge.
+
+Validate every distinct cited section and both endpoints of ranges against the official bundle. Reject prose admitting omitted operative text and cited targets that windowing missed unless another capture covers them. Allow one initial extraction repair before search. Never infer an absent statute from missing evidence.
+
+### Completeness and review
+
+Allow two discovery calls, six candidate fetches and five usable snapshots per state. After validation, make one independent search-enabled CLI call for missing chapters, malformed discovery URLs, judicial interpretations, conflicts and scope limits. A search call must record a completed search event. Do not retry the check. Fetch only new registry-approved statutory URLs. If the bundle grows, extract and validate once more.
+
+Store `settled_status` as `settled`, `conflicting_provisions`, `case_law_gloss`, `scope_gap`, `no_state_statute`, `unclear_from_text` or `unchecked`. Keep `open_question_flags` as separate objects with `kind`, `summary` and `source_url`. These warnings cannot supply statutory evidence, establish absence or enter the judge input. `--fast-unchecked` skips the check and stamps `unchecked`.
+
+For each validated candidate, call one blind judge with expanded column enums. Where `allow_other` is true, include `other` and `not_in_section`. Send flagged, unsettled or unchecked rows and core values of `mixed`, `other` or `not_in_section` directly to `--flagged-judge-model` with `--flagged-judge-effort` (default low). All others use `--judge-model`. Rejection ends review.
+
+### Persistence and reporting
+
+Keep four SQLite tables. Add nullable `wall_elapsed_s` and `sum_state_elapsed_s` to `runs` and `content_sha256` to `snapshots` on opening an older database. Hash whitespace-normalized text separately from the full timestamped snapshot. Verify disk integrity once per found bundle at startup and independently at export. Legacy captures retain their original hashes. Reused results reference the original snapshot digests across runs.
+
+`--rerun` reuses verified disk evidence. `--refresh` takes precedence and fetches known URLs. Reuse an approved answer only for identical content, destinations and brief with sufficient review. Otherwise repeat extraction and review. On failed refresh, keep the prior bundle, mark `stale_unreachable` and exclude the state from current found results.
+
+Report wall and summed state seconds for the latest run only. Record stage timings, models, effort, search events and call counts, cache status and retry class in each row and its metrics attempt. Timeout and outage retries are `transient_retryable`. Other failures are `correlated_structural`. Successful results use `none`.

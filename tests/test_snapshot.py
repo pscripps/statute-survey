@@ -53,7 +53,17 @@ class Snapshots(unittest.TestCase):
             self.assertTrue(s["usability_ok"])
             self.assertEqual(s["fetch_tier"], "live_browser")
             self.assertEqual(
-                s,
+                {
+                    k: v
+                    for k, v in s.items()
+                    if k
+                    not in {
+                        "content_sha256",
+                        "windowed",
+                        "matched_tokens",
+                        "missing_tokens",
+                    }
+                },
                 json.loads(
                     (self.root / "TX" / (s["sha256"][:12] + ".json")).read_text()
                 ),
@@ -266,6 +276,8 @@ class Snapshots(unittest.TestCase):
                 self.assertEqual(page.wait_for_timeout.call_count, 4)
 
     def test_lexis_search_after_human_challenge(self):
+        from playwright.sync_api import Error
+
         route = load_routes()["TN"]
         section = "39-13-601"
         statute = TX_TEXT.replace("16.02", section)
@@ -278,6 +290,9 @@ class Snapshots(unittest.TestCase):
             page.url = route.entry_url
             page.goto.return_value.status = 200
             page.evaluate.side_effect = [
+                Error(
+                    "Execution context was destroyed, most likely because of a navigation"
+                ),
                 ("Search", ""),
                 ("Verify you are human", ""),
                 (statute, ""),
@@ -285,6 +300,7 @@ class Snapshots(unittest.TestCase):
             result = SnapshotFetcher._browser(
                 self.fetcher, route, page.url, ["Tenn. Code § " + section], human=True
             )
+            page.wait_for_load_state.assert_called_once_with("domcontentloaded")
             locator = page.locator.return_value
             locator.first.fill.assert_called_once_with(section)
             locator.first.press.assert_called_once_with("Enter")
@@ -346,4 +362,41 @@ class Snapshots(unittest.TestCase):
             result = self.fetcher.fetch("TX", TX, ["16.02"])
             self.assertFalse(result["usability_ok"])
             self.assertEqual(result["usability_reason"], "non_codified_bill_markup")
+        self.browser.assert_not_called()
+
+    def test_block_headings_and_window_metadata(self):
+        url = load_routes()["CO"].entry_url
+        tokens = [f"18-9-{n}" for n in range(301, 306)]
+        body = (
+            "<p>"
+            + ("preface " * 22000)
+            + "</p>"
+            + "".join(
+                f"<p><strong>{token}</strong>. (1) A person shall retain this paragraph.</p>"
+                for token in tokens
+            )
+        )
+        body += "<p>" + ("tail " * 35000) + "See 18-9-301.</p>"
+        self.http.return_value = response(url, 200, body, "text/html")
+        snap = self.fetcher.fetch("CO", url, [*tokens, "18-9-399"])
+        self.assertTrue(snap["windowed"])
+        self.assertEqual(snap["matched_tokens"], tokens)
+        self.assertEqual(snap["missing_tokens"], ["18-9-399"])
+        self.assertLessEqual(len(snap["cleaned_text"]), MAX_SECTION_TEXT_CHARS)
+        for token in tokens:
+            self.assertIn("\n" + token + ". (1) A person", snap["cleaned_text"])
+        saved = json.loads(next(self.root.rglob("*.json")).read_text())
+        self.assertFalse(
+            {"windowed", "matched_tokens", "missing_tokens"} & saved.keys()
+        )
+
+    def test_encoding_override_and_wrong_section_no_browser(self):
+        url = load_routes()["AK"].entry_url
+        text = "Section 1. “Private”—" + TX_TEXT.strip()
+        self.http.return_value = response(
+            url, 200, text.encode("cp1252"), "text/html; charset=ISO-8859-1"
+        )
+        snap = self.fetcher.fetch("AK", url, ["42.20.300"])
+        self.assertEqual(snap["cleaned_text"], text)
+        self.assertEqual(snap["usability_reason"], "missing expected section")
         self.browser.assert_not_called()

@@ -1,9 +1,9 @@
 {
   "_comment": [
-    "50-state statutory source route registry created by Peter Scripps.",
+    "50-state statutory source route registry.",
     "Observation dates describe earlier route checks, not a guarantee that a route works today.",
     "Legacy last_verified values record mixed triage and route observations; later bounded investigations may instead appear in verification.observed_date_utc.",
-    "DC and territories are excluded. Procedure paths resolve relative to this file.",
+    "DC and territories are excluded.",
     "Procedures describe source interactions; retrieval automation is not included."
   ],
   "version": 2,
@@ -20,14 +20,13 @@
       "discovery": {
         "entry_url": "https://alison.legislature.state.al.us/code-of-alabama",
         "strategy": "official_entry_and_graphql",
-        "instructions": "Start at the Code of Alabama entry and follow retrieval.procedure_path for the GraphQL POST query and version selection. The URL pattern names a browser page, not the body-bearing request; retain every returned version and its publisher date fields as the procedure requires."
+        "instructions": "Start at the Code of Alabama entry and check the publisher for the GraphQL POST query and version selection. The URL pattern names a browser page, not the body-bearing request; retain every returned version and its publisher date fields."
       },
       "retrieval": {
         "mode": "direct_http",
         "url_pattern": "/code-of-alabama?section={section}&version={effective_date}",
         "pattern_level": "section",
         "procedure_id": "alabama_graphql",
-        "procedure_path": "procedures/alabama-graphql.md",
         "probe": {
           "cite": "8-1A-1",
           "snippet": "Uniform Electronic Transactions Act",
@@ -39,7 +38,7 @@
         "encoding": null,
         "tls": null
       },
-      "known_procedure_notes": "Use the GraphQL POST query in procedures/alabama-graphql.md. The Code page GET is an application shell. Require matching section identity, nonempty data and no GraphQL errors. Preserve content, history and every returned version with its publisher date fields. Use only returned effectiveDate values in version URLs; missing dates leave historical coverage unresolved. Earlier route check: 2026-09-04.",
+      "known_procedure_notes": "The Code page GET is an application shell. Require matching section identity, nonempty data and no GraphQL errors. Preserve content, history and every returned version with its publisher date fields. Use only returned effectiveDate values in version URLs; missing dates leave historical coverage unresolved. Earlier route check: 2026-09-04.",
       "last_verified": "2026-09-04"
     },
     {
@@ -212,7 +211,7 @@
       "discovery": {
         "entry_url": "https://content.leg.colorado.gov/agencies/office-legislative-legal-services/colorado-revised-statutes",
         "strategy": "official_entry",
-        "instructions": "Start at the OLLS entry, select the requested year and title, and follow retrieval.procedure_path to discover the title HTML and corresponding publisher formats. Preserve the publisher edition and effective-date alternatives."
+        "instructions": "Start at the OLLS entry, select the requested year and title, and discover the title HTML and corresponding publisher formats. Preserve the publisher edition and effective-date alternatives."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -258,8 +257,7 @@
           "historical_test": "Retrieved the official 2024 title-download page and its title 6 DOCX. The 2026 definition section adds an Adult definition and changes numbering and other definitions. The 2024 text contains separate effective-date variants: retain them rather than infer one as-of rule from the folder year. This is an annual consolidated-code comparison, not merely a session act. Only 2026 HTML was tested; the 2024 page advertised PDF/DOCX.",
           "next_materially_different_approach": "Use the OLLS year index for new titles and editions; confirm each new publication rather than returning to blocked Lexis.",
           "publisher_version_label": "Colorado Revised Statutes 2026; historical comparison: publisher 2024 title 6 DOCX"
-        },
-        "procedure_path": "procedures/colorado-olls-html.md"
+        }
       },
       "normalization": {
         "encoding": "windows-1252",
@@ -441,7 +439,7 @@
       "discovery": {
         "entry_url": "https://data.capitol.hawaii.gov/hrsall/",
         "strategy": "official_entry",
-        "instructions": "Start at the HRS index and follow retrieval.procedure_path to discover the volume, chapter directory and exact section filename on the static data host. Check the publisher edition label rather than inferring it from a file timestamp."
+        "instructions": "Start at the HRS index and discover the volume, chapter directory and exact section filename on the static data host. Check the publisher edition label rather than inferring it from a file timestamp."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -493,8 +491,7 @@
           "historical_test": "Retrieved the full chapter 92F PDF stored under /sessions/session2017/HRS-Chapter-PDF's/HRS_0092F.pdf. Its 92F-14(b)(4) retains the county-police-officer limitation absent from the current HTML; its history ends in 2015, while current HTML includes the 2020 amendment. Describe it as the chapter PDF in the session2017 archive, not a verified HRS 2017 edition. The general hrsarchive index returned 500.",
           "next_materially_different_approach": "Use current static chapter directories; revisit the archive index only after recovery or discovery of a materially different official archive.",
           "publisher_version_label": "Hawaii Revised Statutes 2025 (hrsall publisher label); hrscurrent is a moving alias"
-        },
-        "procedure_path": "procedures/hawaii-static-html.md"
+        }
       },
       "normalization": {
         "encoding": "utf-8-sig",
@@ -546,7 +543,7 @@
       "discovery": {
         "entry_url": "https://www.ilga.gov/Legislation/ILCS/Chapters",
         "strategy": "official_entry",
-        "instructions": "Start at the ILCS chapter index, discover the act and chapter identifiers, and follow retrieval.procedure_path for the print request and documented user agent. Select the section from the returned act while preserving repeated versions and their labels."
+        "instructions": "Start at the ILCS chapter index, discover the act and chapter identifiers, and check the publisher for the print request and documented user agent. Select the section from the returned act while preserving repeated versions and their labels."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -561,14 +558,13 @@
             "id": "3004",
             "ch": "57"
           }
-        },
-        "procedure_path": "procedures/illinois-print.md"
+        }
       },
       "normalization": {
         "encoding": null,
         "tls": null
       },
-      "known_procedure_notes": "Use Print=True and the documented user agent in procedures/illinois-print.md. The route returns act-level HTML; select the requested section and preserve repeated versions, nested text, source notes and effective dates. Plain/default-client requests previously returned 403; older ilcs3.asp URLs returned 500. Public acts use /Legislation/publicacts/view/{act-number}; this is enactment access, not a general prior-year consolidated-code service. ILGA publisher provenance does not establish an authoritative edition. Earlier route check: 2026-09-06.",
+      "known_procedure_notes": "Use Print=True. The route returns act-level HTML; select the requested section and preserve repeated versions, nested text, source notes and effective dates. Plain/default-client requests previously returned 403; older ilcs3.asp URLs returned 500. Public acts use /Legislation/publicacts/view/{act-number}; this is enactment access, not a general prior-year consolidated-code service. ILGA publisher provenance does not establish an authoritative edition. Earlier route check: 2026-09-06.",
       "last_verified": "2026-09-06"
     },
     {
@@ -582,7 +578,7 @@
       "discovery": {
         "entry_url": "https://iga.in.gov",
         "strategy": "official_entry",
-        "instructions": "Identify the requested publisher edition year and title, then follow retrieval.procedure_path for the tested direct title request, content checks, section boundaries, and optional official bulk archive."
+        "instructions": "Identify the requested publisher edition year and title, then check the publisher for the tested direct title request, content checks, section boundaries, and optional official bulk archive."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -597,14 +593,13 @@
             "year": "2026",
             "t": "26"
           }
-        },
-        "procedure_path": "procedures/indiana-pinned-title.md"
+        }
       },
       "normalization": {
         "encoding": null,
         "tls": null
       },
-      "known_procedure_notes": "Fetch https://iga.in.gov/ic/{year}/Title_{t}.html using the tested research User-Agent; follow procedures/indiana-pinned-title.md. Plain curl returned a JavaScript shell with HTTP 200 in the observed session. Verify the actual title and requested section body. The div.section contains only the citation and heading: retain following sibling nodes through the next section, chapter, article, or title boundary, including amendment history. Use an explicit publisher edition; old years can return superseded text successfully. An official HTML ZIP is optional for bulk retrieval. No downloader or parser is bundled.",
+      "known_procedure_notes": "Fetch https://iga.in.gov/ic/{year}/Title_{t}.html using the tested research User-Agent. Plain curl returned a JavaScript shell with HTTP 200 in the observed session. Verify the actual title and requested section body. The div.section contains only the citation and heading: retain following sibling nodes through the next section, chapter, article, or title boundary, including amendment history. Use an explicit publisher edition; old years can return superseded text successfully. An official HTML ZIP is optional for bulk retrieval. No downloader or parser is bundled.",
       "last_verified": "2026-09-10"
     },
     {
@@ -618,7 +613,7 @@
       "discovery": {
         "entry_url": "https://www.legis.iowa.gov/law/iowacode",
         "strategy": "official_entry",
-        "instructions": "Start at the Iowa Code index and follow retrieval.procedure_path to discover the requested year and chapter XML link. Keep the XML edition limits and the separately identified publisher PDF route distinct."
+        "instructions": "Start at the Iowa Code index and discover the requested year and chapter XML link. Keep the XML edition limits and the separately identified publisher PDF route distinct."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -660,8 +655,7 @@
           "historical_test": "The chapter index publishes a 2024 XML link, but that link returned 404. The 2024 chapter 22 PDF works and labels itself Iowa Code 2024. Its 22.7 lacks the 2026 text's NEW subsections 76 and 77; the 2026 PDF adds 2024/2025 source history. Annual consolidated PDF comparison is established, not arbitrary-year XML. XML checkinTime/version attributes are internal editorial metadata, not the edition year.",
           "next_materially_different_approach": "Use index-linked 2026 XML now; investigate repaired or newly published archive XML only when the endpoint changes.",
           "publisher_version_label": "Iowa Code 2026; comparison Iowa Code 2024; XML is publisher-supplied but not shown as the designated official edition"
-        },
-        "procedure_path": "procedures/iowa-chapter-xml.md"
+        }
       },
       "normalization": {
         "encoding": null,
@@ -1173,7 +1167,7 @@
       "discovery": {
         "entry_url": "https://www.njleg.state.nj.us/",
         "strategy": "official_entry",
-        "instructions": "Start at the Legislature entry and follow retrieval.procedure_path for NXT XML navigation and the body-bearing document request. Discover node identifiers from the chosen collection and retain the URL quoting and navigation-truncation instructions."
+        "instructions": "Start at the Legislature entry and check the publisher for NXT XML navigation and the body-bearing document request. Discover node identifiers from the chosen collection and retain the URL quoting and navigation-truncation instructions."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -1219,8 +1213,7 @@
           "historical_test": "Retrieved official P.L.2024 c.16 HTML from /Bills/2024/AL24/16_.HTM. It is an enacted amendment with insertion/deletion markup and includes the OPRA changes reflected in the current sections. Preserve that markup; flattened bill text is not a clean prior code version. No prior-year consolidated NXT collection was established.",
           "next_materially_different_approach": "Use NXT XML discovery and document-frame retrieval; historical consolidation remains a distinct unresolved capability.",
           "publisher_version_label": "NEW JERSEY GENERAL AND PERMANENT STATUTES (UPDATED THROUGH  P.L.2025, c.405, and J.R.22)"
-        },
-        "procedure_path": "procedures/new-jersey-nxt.md"
+        }
       },
       "normalization": {
         "encoding": null,
@@ -1241,7 +1234,7 @@
       "discovery": {
         "entry_url": "https://nmonesource.com/nmos/nmsa/en/nav_date.do",
         "strategy": "official_entry",
-        "instructions": "Start at the NMSA chapter navigation and follow retrieval.procedure_path to discover the chapter item, document ID and citation anchor. Use the documented JSON fragment request and continuation handling rather than assuming one fragment contains exactly one section."
+        "instructions": "Start at the NMSA chapter navigation and discover the chapter item, document ID and citation anchor. Use the documented JSON fragment request and continuation handling rather than assuming one fragment contains exactly one section."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -1292,8 +1285,7 @@
           "historical_test": "Used the same public mechanism for LAWS 2023, CHAPTER 67 (HJC/House Bill 232, w/ec; Approved March 30, 2023) and LAWS 2025, CHAPTER 60 (Senate Bill 57; Approved April 7, 2025). The 2023 amendment of 14-2-1 ends at L, as otherwise provided by law. The current consolidated section ends at N and contains intervening medical-provider/child-advocate provisions; the 2025 ch.60 amendment alone is not the complete current consolidation. These are meaningful historical enactment comparisons, not year-specific consolidated snapshots.",
           "next_materially_different_approach": "Use discovered fragment anchors for current chapters; a historical consolidated collection would require a separately identified publisher dataset.",
           "publisher_version_label": "NMSA 1978, Chapter 14 \u2014 Records, Legal Notices and Oaths; documentFragmentsUploadDate 2026-09-03T21:37:42.481379Z is upload metadata"
-        },
-        "procedure_path": "procedures/new-mexico-qweri.md"
+        }
       },
       "normalization": {
         "encoding": null,
@@ -1315,7 +1307,7 @@
       "discovery": {
         "entry_url": "https://legislation.nysenate.gov/static/docs/html/laws.html",
         "strategy": "official_entry",
-        "instructions": "Start with the publisher OpenLegislation documentation and follow retrieval.procedure_path to identify the law document ID and retrieve the public section PDF. Apply the procedure's page-completeness checks and limits on historical date parameters."
+        "instructions": "Start with the publisher OpenLegislation documentation and identify the law document ID and retrieve the public section PDF. Check page completeness and limits on historical date parameters."
       },
       "retrieval": {
         "mode": "direct_download",
@@ -1357,8 +1349,7 @@
           "historical_test": "Adding ?date=2020-01-01 to /pdf/laws/PBO87 returned identical extracted text to the undated request. The raw PDFs differ only in generated /ID metadata. This does not establish a 2020 version or date filtering. The documented JSON history API requires an API key and returned 401 without one. Historical retrieval through the PDF date parameter is unconfirmed.",
           "next_materially_different_approach": "Use PDF extraction for current section retrieval. Native and historical retrieval need authorized OpenLegislation API access.",
           "publisher_version_label": "Publisher-generated law PDF at observation time; no historical edition/date label established"
-        },
-        "procedure_path": "procedures/new-york-openlegislation-pdf.md"
+        }
       },
       "normalization": {
         "encoding": null,
@@ -1411,7 +1402,7 @@
       "discovery": {
         "entry_url": "https://ndlegis.gov/legislative-api-documentation",
         "strategy": "official_entry",
-        "instructions": "Start with the Legislature API documentation and follow retrieval.procedure_path for the complete-code JSON request. Require a complete download, then select the returned section by its ID while preserving the HTML, text and PDF provenance fields."
+        "instructions": "Start with the Legislature API documentation and check the publisher for the complete-code JSON request. Require a complete download, then select the returned section by its ID while preserving the HTML, text and PDF provenance fields."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -1455,8 +1446,7 @@
           "historical_test": "The official historical-code index offers older codifications/scans (including nineteenth/early-twentieth-century volumes), but no modern consolidated API version covering the selected provisions was established. The API's last_updated is generation metadata; it is not an as-of-law date. This historical gap limits the claim and does not block the useful current JSON method.",
           "next_materially_different_approach": "Use the documented JSON now; revisit historical coverage only with a versioned publisher dataset or identified modern archived chapter PDFs.",
           "publisher_version_label": "North Dakota Century Code API; last_updated 2026-07-31T11:12:02 (generation metadata)"
-        },
-        "procedure_path": "procedures/north-dakota-century-code-json.md"
+        }
       },
       "normalization": {
         "encoding": null,
@@ -1989,7 +1979,7 @@
       "discovery": {
         "entry_url": "https://www.wyoleg.gov/StateStatutes/StatutesConstitution",
         "strategy": "official_entry",
-        "instructions": "Start at the Legislature statutes entry and follow retrieval.procedure_path to discover the desired NXT year collection and article or chapter path. Select the collection explicitly and retain the procedure's section-boundary and historical-ID instructions."
+        "instructions": "Start at the Legislature statutes entry and discover the desired NXT year collection and article or chapter path. Select the collection explicitly and verify section boundaries and historical identifiers."
       },
       "retrieval": {
         "mode": "direct_http",
@@ -2038,8 +2028,7 @@
           "historical_test": "NXT root labels distinguish 2026, 2025, 2024, 2023, 2022 and older collections. Public-records article text in 2024 versus 2026 differed only cosmetically, so a second historical control used the Stable Token Act. The 2026 40-31-103(a) adds interstate agreements; 40-31-106 changes permitted investments, the transfer threshold from 102% to 100%, and account/distribution provisions. This establishes the tested 2024/2026 consolidated collections, not arbitrary dates.",
           "next_materially_different_approach": "Use XML-discovered current and year-specific NXT paths; confirm each newly requested historical collection independently.",
           "publisher_version_label": "2026 Wyoming Statutes; historical collection 2024 Wyoming Statutes"
-        },
-        "procedure_path": "procedures/wyoming-nxt.md"
+        }
       },
       "normalization": {
         "encoding": null,
