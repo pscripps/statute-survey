@@ -138,7 +138,8 @@ class Reader(unittest.TestCase):
         self.assertIn("No state statute found", str(doc.select_one("#proof-NM")))
         self.assertIn("Chapter 12", html)
         self.assertIn("Only officers are covered.", html)
-        self.assertIn("Outside private recording.", html)
+        # Raw internal issues/reason/failures must NOT leak into user-facing source history.
+        self.assertNotIn("Outside private recording.", html)
         anchor = doc.find(id="proof-NM").find("a")
         self.assertEqual(anchor["href"], url)
         self.assertNotIn("https://", str(anchor.contents[0].string))
@@ -148,20 +149,15 @@ class Reader(unittest.TestCase):
         self.assertFalse(doc.select(".badge"))
         finding = doc.find(id="proof-WA").select_one(".requirements li span")
         self.assertIn("The captured rule covers remedies only.", str(finding))
-        self.assertNotIn("Not stated in captured section", str(finding))
+        self.assertNotIn("Not stated in the sections reviewed", str(finding))
 
-    def test_repeated_rule_keeps_section_and_qualification(self):
+    def test_generic_finding_formatting_without_consent_regex(self):
         row = self.summary["rows"][0]
-        rule = "generally requires all parties’ consent to record a private call."
-        row["overview"] = "Washington " + rule
-        row["columns"][0]["finding"] = "Section 9.73.030 " + rule + " Exceptions apply."
+        row["columns"][0]["finding"] = "Consent: All parties must agree."
         html = render_html(self.summary)
-        self.assertIn(
-            "Section 9.73.030 generally requires all parties’ consent. Exceptions apply.",
-            html,
-        )
+        self.assertIn("All parties must agree.", html)
         row["columns"][0]["finding"] = "All parties"
-        self.assertIn("All parties generally must consent.", render_html(self.summary))
+        self.assertIn("Classified as all parties.", render_html(self.summary))
 
     def test_context_expands_to_complete_words(self):
         context = quote_context("before " * 100 + "RULE" + " afterwards" * 100, "RULE")
@@ -207,7 +203,13 @@ class Reader(unittest.TestCase):
         self.assertNotIn("mask" + "-image", html)
         self.assertFalse(doc.select("main > section, main table, #queue, #matrix"))
         self.assertTrue(doc.select_one(".workspace > .browse + #profile"))
-        self.assertTrue(doc.select_one("#about #file"))
+        self.assertIsNone(doc.select_one("#column"))
+        self.assertIsNone(doc.select_one("#about #file"))
+        self.assertIsNone(doc.select_one("#changes"))
+        self.assertIn(
+            "Official state statutes only. Does not include case law or regulations.",
+            doc.select_one("footer").text,
+        )
         self.assertTrue(
             doc.find(id="proof-WA").select_one(".topics details .topicBody mark")
         )
@@ -224,42 +226,31 @@ class Reader(unittest.TestCase):
         self.assertFalse(doc.find(id="proof-NM").find_all("mark"))
         self.assertNotIn("Gated / Pending Queue", html)
 
-    def build_comparison(self):
-        other = json.loads(json.dumps(self.summary))
-        other["rows"][0]["columns"][0]["value"] = "one_party"
-        other["rows"][0]["exact_citation"] = "RCW 9.73.060"
-        other["rows"][1]["status"] = "site_unreachable"
-        original, comparison, output = (
-            self.root / p for p in ("initial.json", "refresh.json", "report.html")
+    def test_map_column_selection_and_cli(self):
+        self.summary["brief"]["columns"].append(
+            {"name": "criminal_penalty", "allowed_values": ["misdemeanor"], "core": True}
         )
+        self.summary["brief"]["map_column"] = "criminal_penalty"
+        original, output = self.root / "initial.json", self.root / "report.html"
         original.write_text(json.dumps(self.summary))
-        comparison.write_text(json.dumps(other))
-        main(
-            [
-                "--summary-json",
-                str(original),
-                "--compare-json",
-                str(comparison),
-                "--output-html",
-                str(output),
-            ]
-        )
-        return output, original
-
-    def test_compare_cli(self):
-        output, _ = self.build_comparison()
+        main(["--summary-json", str(original), "--output-html", str(output)])
         doc = BeautifulSoup(output.read_text(), "html.parser")
         payload = json.loads(doc.select_one("#payload").string)
+        self.assertEqual(payload["mapColumn"], "criminal_penalty")
+        self.assertNotIn("compare", payload)
+        self.assertIsNone(doc.select_one('input[type=file][accept=".json"]'))
+        # Fallback to first core column when map_column omitted, then first column
+        del self.summary["brief"]["map_column"]
+        doc2 = BeautifulSoup(render_html(self.summary), "html.parser")
         self.assertEqual(
-            payload["compare"]["WA"],
-            {
-                "status": "found",
-                "citation": "RCW 9.73.060",
-                "values": {"consent": "one_party"},
-            },
+            json.loads(doc2.select_one("#payload").string)["mapColumn"],
+            "criminal_penalty",
         )
-        self.assertEqual(payload["compare"]["NM"]["status"], "site_unreachable")
-        self.assertIsNotNone(doc.select_one('input[type=file][accept=".json"]'))
+        self.summary["brief"]["columns"][1]["core"] = False
+        doc3 = BeautifulSoup(render_html(self.summary), "html.parser")
+        self.assertEqual(
+            json.loads(doc3.select_one("#payload").string)["mapColumn"], "consent"
+        )
 
     @unittest.skipUnless(os.getenv("STATUTE_TEST_CHROME"), "Requires installed Chrome")
     def test_offline_atlas(self):
@@ -275,11 +266,8 @@ class Reader(unittest.TestCase):
                 "finding": "A violation is a misdemeanor.",
             }
         )
-        output, original = self.build_comparison()
-        other = json.loads((self.root / "refresh.json").read_text())
-        output.write_text(
-            render_html(self.summary, bundles=self.bundles, compare=other)
-        )
+        output = self.root / "report.html"
+        output.write_text(render_html(self.summary, bundles=self.bundles))
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome")
             page = browser.new_page(offline=True)
@@ -324,8 +312,7 @@ class Reader(unittest.TestCase):
             self.assertIn("All parties", page.inner_text("#tip"))
             page.click("#legend button:has-text('All parties')")
             self.assertEqual(page.locator("#map .quiet").count(), 49)
-            page.select_option("#column", "criminal_penalty")
-            self.assertIn("Misdemeanor", page.inner_text("#legend"))
+            page.click("#legend button:has-text('All parties')")
             self.assertFalse(page.locator("#map .quiet").count())
             page.click("#listButton")
             self.assertEqual(
@@ -366,16 +353,7 @@ class Reader(unittest.TestCase):
                 page.locator("html").get_attribute("data-hk-theme"), "light"
             )
             page.click('[data-hk-open="about"]')
-            changes = page.inner_text("#about #changes")
-            for change in (
-                "all parties → one party",
-                "RCW 9.73.030 → RCW 9.73.060",
-                "blocked needs browser → site unreachable",
-            ):
-                self.assertIn(change, changes)
-            page.set_input_files("#file", original)
-            page.wait_for_selector("#changes", state="hidden")
-            self.assertIn("0 changed states", page.inner_text("#message"))
+            self.assertEqual(page.locator("#about #file").count(), 0)
             page.keyboard.press("Escape")
             page.wait_for_selector("#about", state="hidden")
             page.set_viewport_size({"width": 390, "height": 844})

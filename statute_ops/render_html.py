@@ -58,7 +58,7 @@ def quote_context(text, quote):
 def label(value):
     return {
         "confirmed_absence": "No state statute found",
-        "not_in_section": "Not stated in captured section",
+        "not_in_section": "Not stated in the sections reviewed",
     }.get(value, value.replace("_", " ").capitalize())
 
 
@@ -159,9 +159,6 @@ def history(row, bundle):
             "exact_citation",
             "consulted_sections",
             "evidence",
-            "issues",
-            "reason",
-            "failures",
             "consulted_urls",
             "stale_url",
             "operative_section_urls",
@@ -202,14 +199,6 @@ def finding(cell, heading, overview):
     text = cell.get("finding", "").strip()
     text = re.sub(rf"^{re.escape(heading)}\s*:\s*", "", text, flags=re.IGNORECASE)
     value = cell.get("value", "")
-    # Retain the section and consent standard when the overview already
-    # spells out the same conduct. Leave any further qualifications intact.
-    rule = re.match(
-        r"(Section [\d.]+) ((?:generally )?requires [^.]+? consent) (to [^.]+\.)(?= |$)",
-        text,
-    )
-    if rule and cell.get("name") == "consent" and f"{rule[2]} {rule[3]}" in overview:
-        return f"{rule[1]} {rule[2]}." + text[rule.end() :]
     if text and text.lower().rstrip(".") not in {
         overview.lower().rstrip("."),
         heading.lower(),
@@ -217,18 +206,14 @@ def finding(cell, heading, overview):
         value.replace("_", " "),
         "not in section",
         "not stated in captured section",
+        "not stated in the sections reviewed",
     }:
         return text
-    if cell.get("name") == "consent" and value in {"one_party", "all_parties"}:
-        return {
-            "one_party": "One party’s consent generally suffices.",
-            "all_parties": "All parties generally must consent.",
-        }[value]
     if value == "not_in_section":
-        return "The captured text does not address this question."
+        return "Not stated in the sections reviewed."
     if not value or value == "other":
-        return "The survey gives no further detail."
-    return f"The survey classifies this as {value.replace('_', ' ')}."
+        return "No additional detail recorded."
+    return f"Classified as {value.replace('_', ' ')}."
 
 
 def proof(row, columns, bundle):
@@ -311,12 +296,16 @@ def proof(row, columns, bundle):
         answer = {
             "confirmed_absence": "No state statute found governing this conduct in the official chapters checked.",
             "blocked_needs_browser": "Official state portal requires interactive browser access.",
-            "failed_validation": "The captured sections could not support a complete answer.",
-            "unusable_source": "The official source did not provide usable statutory text.",
-            "site_unreachable": "The official site could not be reached.",
-            "stale_unreachable": "The official site could not be reached to refresh the prior capture.",
-            "missing": "This survey does not include this state.",
-        }.get(status, "The survey could not establish a rule for this state.")
+            "failed_validation": "Incomplete capture: the sections reviewed could not support a complete answer.",
+            "failed_judge": "Incomplete capture: the sections reviewed could not support a verified answer.",
+            "rejected_off_topic": "Incomplete capture: no on-topic statutory section was verified.",
+            "unusable_source": "Incomplete capture: the official source did not provide usable statutory text.",
+            "captured": "Incomplete capture: statutory text was captured but not yet summarized.",
+            "site_unreachable": "Official site temporarily unreachable.",
+            "stale_unreachable": "Official site temporarily unreachable to refresh the prior capture.",
+            "timeout": "Incomplete capture: review timed out before completing.",
+            "missing": "Not included in this map.",
+        }.get(status, "Incomplete capture: no statutory rule verified for this state.")
         yield f'<p class="answer">{answer}</p>'
         if status != "missing":
             topics.append(
@@ -366,10 +355,22 @@ def _portable(value):
     return value
 
 
-def render_html(summary, *, bundles=None, compare=None):
+def resolve_map_column(brief):
+    columns = brief.get("columns", [])
+    if not columns:
+        return ""
+    chosen = brief.get("map_column")
+    if chosen and any(c["name"] == chosen for c in columns):
+        return chosen
+    for col in columns:
+        if col.get("core"):
+            return col["name"]
+    return columns[0]["name"]
+
+
+def render_html(summary, *, bundles=None):
     summary = _portable(summary)
     bundles = _portable(bundles or {})
-    compare = _portable(compare)
     brief = summary.get("brief") or {}
     columns = brief.get("columns", [])
     rows = comparison_rows(summary)
@@ -394,18 +395,11 @@ def render_html(summary, *, bundles=None, compare=None):
             {k: c.get(k) for k in ("name", "question", "allowed_values")}
             for c in columns
         ],
-        "compare": comparison_rows(compare) if compare else None,
+        "mapColumn": resolve_map_column(brief),
     }
     title = escape(brief.get("topic") or brief.get("prompt") or "Statute survey")
     fields = {
         "title": title,
-        "hidden": " hidden" if len(columns) < 2 else "",
-        "options": "".join(
-            f'<option value="{escape(c["name"])}"'
-            + (" selected" if c["name"] == "consent" else "")
-            + f">{escape(label(c['name']))}</option>"
-            for c in columns
-        ),
         "scope": escape(brief.get("conduct_scope", "")),
         "prompt": escape(brief.get("prompt") or "") or title,
         "rules": "\n".join(rules(brief)),
@@ -490,22 +484,20 @@ def main(argv=None):
     from .report import export_html
 
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("summary-json", "output-html", "db", "snapshots-dir", "compare-json"):
+    for name in ("summary-json", "output-html", "db", "snapshots-dir"):
         parser.add_argument(
             "--" + name, type=Path, required=name in ("summary-json", "output-html")
         )
     args = parser.parse_args(argv)
     if args.output_html.resolve() in {
-        p.resolve() for p in (args.summary_json, args.compare_json, args.db) if p
+        p.resolve() for p in (args.summary_json, args.db) if p
     }:
         parser.error("Choose a separate HTML output file")
     summary = json.loads(args.summary_json.read_text())
-    compare = json.loads(args.compare_json.read_text()) if args.compare_json else None
     export_html(
         summary,
         args.output_html,
         bundles=load_bundles(summary, args.db, args.snapshots_dir),
-        compare=compare,
     )
 
 

@@ -12,14 +12,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from pydantic import ValidationError
 
 from . import constants as C
 from .codex_client import CodexClient, SearchlessDiscoveryError, search_counts
 from .db import SurveyDB
 from .deadline import bounded_timeout, worker_deadline
-from .intake import ResearchBrief, build_locked_brief
+from .intake import ResearchBrief, build_locked_brief, load_brief_json
 from .report import (
-    export_html,
     export_json,
     export_markdown,
     format_report,
@@ -29,6 +31,7 @@ from .snapshot import (
     HumanSkipped,
     RestrictedRedirect,
     SnapshotFetcher,
+    is_windowed,
     section_patterns,
 )
 from .sources import is_gated_portal, is_official_url, load_routes
@@ -139,6 +142,11 @@ def state_deadline(threaded=False):
         signal.signal(signal.SIGALRM, old)
 
 
+def strip_fragment(url):
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(fragment="")), parts.fragment
+
+
 def official_links(state, note):
     for raw in re.findall(r"https?://[^\s<>\"']+", note):
         url = raw.rstrip(".,);")
@@ -147,25 +155,41 @@ def official_links(state, note):
 
 
 def documented_absence(state, note, prior):
-    """A second search must document its own official coverage, never a barrier."""
+    """Each negative search must document affirmative official checks, URLs, and why no statute applies."""
     text = normalize(note).casefold()
-    if text in {normalize(n).casefold() for n in prior}:
+    stripped = normalize(re.sub(r"[^a-z0-9]+", " ", re.sub(r"https?://\S+", "", text)))
+    prior_texts = {normalize(n).casefold() for n in prior}
+    prior_stripped = {
+        normalize(re.sub(r"[^a-z0-9]+", " ", re.sub(r"https?://\S+", "", p)))
+        for p in prior_texts
+    }
+    if not stripped or text in prior_texts or stripped in prior_stripped:
         return False
     if re.search(
-        r"\b(?:blocked|captcha|unreachable|timeout|timed out|access denied|403|failed to load)\b",
+        r"\b(?:blocked|captcha|unreachable|inaccessible|unavailable|offline|outage|"
+        r"server error|(?:http|status|error|code)\s*[45]\d\d|timeout|timed out|"
+        r"access denied|no access|cannot access|failed to load|could not load|"
+        r"unable to load|failed to open|could not open|unable to open|cannot open|"
+        r"connection (?:reset|refused|error|failed)|site (?:is )?down|"
+        r"did not check|didn't check|not checked|never checked|"
+        r"unable to check|could not check|couldn't check|unable to access|"
+        r"could not access|couldn't access|did not search|didn't search|"
+        r"not searched|could not search|unable to search|did not review|"
+        r"not reviewed)\b",
         text,
     ):
         return False
-    # Require a named statutory source or an official link as well as an explanation.
-    reference = re.search(
-        r"\b(?:chapters?|titles?|index(?:es)?|code|ch|sections?)\b|§", text
+    checked = re.search(
+        r"\b(?:checked|searched|reviewed|inspected|consulted|examined|verified|"
+        r"lists?|contains?|shows?)\b",
+        text,
     )
     explanation = re.search(
         r"\b(?:no|none|not|only|limited|solely|exclusively|outside|excludes?|"
         r"omits?|lacks?|unrelated|inapplicable|disregarded|rather than|without)\b",
         text,
     )
-    return bool(explanation and (reference or any(official_links(state, note))))
+    return bool(checked and explanation and any(official_links(state, note)))
 
 
 class StateWork:
@@ -183,6 +207,7 @@ class StateWork:
         judge_model,
         flagged_judge_model,
         flagged_judge_effort,
+        capture_only=False,
     ):
         self.state = state
         self.brief = brief
@@ -194,22 +219,27 @@ class StateWork:
         self.rerun = rerun
         self.refresh = refresh
         self.skip_completeness = skip_completeness
+        self.capture_only = capture_only
         self.baseline = judge_model, C.DEFAULT_JUDGE_EFFORT
         self.flagged = flagged_judge_model, flagged_judge_effort
-        self.legacy_key = brief.model_dump_json(
-            exclude={
-                "columns": {
-                    "__all__": {
-                        "core",
-                        "baseline_rule",
-                        "boundary_examples",
-                        "require_in_section",
+        if hasattr(brief, "columns"):
+            self.legacy_key = brief.model_dump_json(
+                exclude={
+                    "columns": {
+                        "__all__": {
+                            "core",
+                            "baseline_rule",
+                            "boundary_examples",
+                            "require_in_section",
+                        }
                     }
                 }
-            }
-        )
+            )
+        else:
+            self.legacy_key = brief.model_dump_json()
         self.discovery_urls = []
         self.attempted = set()
+        self.rewindowed = set()
         self.fetch_count = 0
         self.prior = []
         self.usable = []
@@ -247,18 +277,22 @@ class StateWork:
                 self.meta[name + "_search_count"] += sum(search_counts.get())
                 search_counts.reset(token)
 
-    def capture(self, url, hints):
+    def capture(self, url, hints, *, replace_idx=None):
+        base, _ = strip_fragment(url)
         self.fetch_count += 1
-        self.attempted.add(url)
-        with self.stage("fetch", url):
+        self.attempted.add(base)
+        with self.stage("fetch", base):
             try:
-                snap = self.fetcher.fetch(self.state, url, hints)
+                snap = self.fetcher.fetch(self.state, base, hints)
             except RestrictedRedirect as exc:
                 self.db.attempt(self.state, "restricted_redirect", str(exc))
                 return None
-        self.attempted.add(snap["final_url"])
+        self.attempted.add(strip_fragment(snap["final_url"])[0])
         if snap["usability_ok"]:
-            self.usable.append(snap)
+            if replace_idx is not None:
+                self.usable[replace_idx] = snap
+            else:
+                self.usable.append(snap)
         return snap
 
     def discover(self):
@@ -288,31 +322,39 @@ class StateWork:
                     feedback = str(exc)
                     continue
                 self.db.attempt(self.state, "discovery_result", discovery)
-            urls = []
+            grouped = {}
             for url in dict.fromkeys(discovery["official_urls"]):
-                self.discovery_urls.append(url)
-                if is_official_url(self.state, url) and not (
+                base, frag = strip_fragment(url)
+                self.discovery_urls.append(base)
+                if is_official_url(self.state, base) and not (
                     self.fetcher.interactive_captcha
-                    and url.lower().split("#")[0].split("?")[0].endswith(".pdf")
+                    and base.lower().split("?")[0].endswith(".pdf")
                 ):
-                    urls.append(url)
-            if self.fetcher.interactive_captcha and not urls:
-                urls = [self.route.entry_url]
-            for url in urls[: C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE]:
+                    bucket = grouped.setdefault(base, [])
+                    if frag:
+                        bucket.append(frag)
+            if self.fetcher.interactive_captcha and not grouped:
+                grouped[self.route.entry_url] = []
+            for base, frag_hints in list(grouped.items())[
+                : C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE
+            ]:
                 if (
-                    url in self.attempted
+                    base in self.attempted
                     or self.fetch_count >= C.MAX_CANDIDATE_URLS_PER_STATE
                 ):
                     continue
-                snap = self.capture(url, discovery["expected_cite_tokens"])
+                hints = list(
+                    dict.fromkeys([*discovery["expected_cite_tokens"], *frag_hints])
+                )
+                snap = self.capture(base, hints)
                 if snap is None:
-                    failures.append(f"{url}: restricted redirect")
+                    failures.append(f"{base}: restricted redirect")
                     barriers.add("restricted")
                     continue
                 if not snap["usability_ok"]:
                     barriers.add(snap["fetch_barrier"])
                     failures.append(
-                        f"{url}: HTTP {snap['http_status']} {snap['usability_reason']}"
+                        f"{base}: HTTP {snap['http_status']} {snap['usability_reason']}"
                     )
                     if (
                         self.fetcher.visible_browser
@@ -322,9 +364,9 @@ class StateWork:
                             "reason": "Publisher challenge"
                         }
             if self.usable:
-                self.start_url = discovery["start_of_act_url"]
+                self.start_url = strip_fragment(discovery["start_of_act_url"])[0]
                 return None
-            if urls:
+            if grouped:
                 feedback = (
                     "Find alternate official URLs. Failed captures: "
                     + ", ".join(failures)
@@ -335,9 +377,7 @@ class StateWork:
                 and discovery["notes"].strip()
             ):
                 note = discovery["notes"].strip()
-                if self.brief.universality == "patchwork" or documented_absence(
-                    self.state, note, absence_notes
-                ):
+                if documented_absence(self.state, note, absence_notes):
                     absence_notes.append(note)
                 if len(absence_notes) == 2:
                     return "confirmed_absence", {
@@ -350,7 +390,10 @@ class StateWork:
                             )
                         ),
                     }
-                feedback = "Independently check another official index or statutory title before confirming absence."
+                feedback = (
+                    "Independently check another official index or statutory title and include "
+                    "the checked official URLs and why no statute applies before confirming absence."
+                )
             else:
                 feedback = "No usable official URLs returned. Search the supplied registry domains."
         barriers.update(self.db.capture_barriers(self.state))
@@ -362,11 +405,18 @@ class StateWork:
         return status, {"reason": feedback, "failures": failures}
 
     def prepare(self):
-        old = (
-            self.db.prior_bundle(self.state, self.legacy_key)
-            if self.rerun or self.refresh
-            else []
+        can_reuse = (
+            self.rerun
+            or self.refresh
+            or (
+                not self.capture_only
+                and (
+                    self.state in self.db.verified
+                    or bool(self.db.capture_key(self.state))
+                )
+            )
         )
+        old = self.db.prior_bundle(self.state, self.legacy_key) if can_reuse else []
         if not old and (self.rerun or self.refresh):
             # Track 1 saved core and baseline_rule, before calibration examples.
             key = self.db.track1_key(self.state, self.legacy_key)
@@ -387,7 +437,9 @@ class StateWork:
             return self.discover()
         previous = self.db.previous.get(self.state)
         self.start_url = (
-            previous["start_of_act_url"] if previous else old[0]["final_url"]
+            (previous["start_of_act_url"] if previous else None)
+            or self.db.prior_start_url(self.state, self.legacy_key)
+            or old[0]["final_url"]
         )
         if not self.refresh:
             return None
@@ -449,9 +501,17 @@ class StateWork:
 
     def check(self, row):
         # A malformed section path can pass the domain check but fail capture.
-        captured = {s[k] for s in self.usable for k in ("requested_url", "final_url")}
+        captured = {
+            strip_fragment(s[k])[0]
+            for s in self.usable
+            for k in ("requested_url", "final_url")
+        }
         rejected = [
-            url for url in dict.fromkeys(self.discovery_urls) if url not in captured
+            url
+            for url in dict.fromkeys(
+                strip_fragment(u)[0] for u in self.discovery_urls
+            )
+            if url not in captured
         ]
         with self.stage(
             "completeness",
@@ -464,14 +524,75 @@ class StateWork:
             )
         self.db.attempt(self.state, "completeness_result", check)
         size = len(self.usable)
+        rewindowed_any = False
+        grouped = {}
         for url in dict.fromkeys(check["official_urls"]):
-            if (
-                len(self.usable) >= C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE
-                or self.fetch_count >= C.MAX_CANDIDATE_URLS_PER_STATE
-            ):
+            base, frag = strip_fragment(url)
+            if is_official_url(self.state, base):
+                bucket = grouped.setdefault(base, [])
+                if frag:
+                    bucket.append(frag)
+        for base, frag_hints in grouped.items():
+            if self.fetch_count >= C.MAX_CANDIDATE_URLS_PER_STATE:
                 break
-            if is_official_url(self.state, url) and url not in self.attempted:
-                self.capture(url, check["expected_cite_tokens"])
+            tokens = list(dict.fromkeys([*check["expected_cite_tokens"], *frag_hints]))
+            if base not in self.attempted:
+                if len(self.usable) >= C.MAX_OPERATIVE_SNAPSHOTS_PER_STATE:
+                    continue
+                self.capture(base, tokens)
+            elif base not in self.rewindowed:
+                existing_idx = next(
+                    (
+                        i
+                        for i, s in enumerate(self.usable)
+                        if is_windowed(s)
+                        and base
+                        in (
+                            strip_fragment(s["requested_url"])[0],
+                            strip_fragment(s["final_url"])[0],
+                        )
+                    ),
+                    None,
+                )
+                if existing_idx is None:
+                    continue
+                evidence_text = " ".join(s["cleaned_text"] for s in self.usable)
+                new_tokens = {
+                    token
+                    for hint in tokens
+                    for token in citation_tokens(hint, evidence_text)
+                }
+                if not uncovered_sections(new_tokens, self.usable):
+                    continue
+                self.rewindowed.add(base)
+                existing = self.usable[existing_idx]
+                old_hash = existing["content_sha256"]
+                saved_hints = [
+                    h
+                    for h in self.db.hints(self.state, self.legacy_key)
+                    if any(
+                        re.search(p, existing["cleaned_text"], re.IGNORECASE)
+                        for p in section_patterns([h])
+                    )
+                ]
+                prior_tokens = [
+                    *existing.get("matched_tokens", []),
+                    *saved_hints,
+                    *citation_tokens(row.get("exact_citation", ""), evidence_text),
+                    *tokens,
+                ]
+                combined_tokens = list(dict.fromkeys(prior_tokens))
+                prior_covered = {
+                    t
+                    for h in [*existing.get("matched_tokens", []), *saved_hints]
+                    for t in citation_tokens(h, existing["cleaned_text"])
+                }
+                snap = self.capture(base, combined_tokens, replace_idx=existing_idx)
+                if snap and snap["usability_ok"]:
+                    if prior_covered and uncovered_sections(prior_covered, [snap]):
+                        self.usable[existing_idx] = existing
+                    elif snap["content_sha256"] != old_hash:
+                        rewindowed_any = True
         evidence = " ".join(s["cleaned_text"] for s in self.usable)
         expected = {
             token
@@ -481,18 +602,30 @@ class StateWork:
         missing = uncovered_sections(expected, self.usable)
         if missing:
             self.db.attempt(self.state, "missing_sections", sorted(missing))
-        return len(self.usable) > size
+        return len(self.usable) > size or rewindowed_any
 
     def process(self):
         outcome = self.prepare()
         if outcome:
             return outcome
         for snap in self.usable:
-            self.attempted.update((snap["requested_url"], snap["final_url"]))
+            self.attempted.update(
+                (
+                    strip_fragment(snap["requested_url"])[0],
+                    strip_fragment(snap["final_url"])[0],
+                )
+            )
         if self.start_url not in {
             s[k] for s in self.usable for k in ("requested_url", "final_url")
         }:
             self.start_url = self.usable[0]["final_url"]
+        if self.capture_only:
+            return "captured", {
+                "start_of_act_url": self.start_url,
+                "operative_section_urls": list(
+                    dict.fromkeys(s["final_url"] for s in self.usable)
+                ),
+            }
         row, errors = self.distill()
         search_first = not self.skip_completeness and any(
             "required core rule missing from captured section" in error
@@ -564,10 +697,13 @@ def run_pipeline(
     *,
     refresh=False,
     skip_completeness=False,
+    capture_only=False,
     judge_model=C.DEFAULT_JUDGE_MODEL,
     flagged_judge_model=C.DEFAULT_FLAGGED_JUDGE_MODEL,
     flagged_judge_effort=C.DEFAULT_FLAGGED_JUDGE_EFFORT,
 ):
+    if not capture_only and not isinstance(brief, ResearchBrief):
+        raise ValueError("Full survey run requires a ResearchBrief with columns")
     if type(concurrency) is not int or not 1 <= concurrency <= C.MAX_CONCURRENT_STATES:
         raise ValueError(f"concurrency must be 1..{C.MAX_CONCURRENT_STATES}")
     states = list(dict.fromkeys(s.strip().upper() for s in states))
@@ -575,16 +711,13 @@ def run_pipeline(
         raise ValueError("Run exceeds approved state cap or is empty")
     if set(states) - load_routes().keys():
         raise ValueError("Unknown state")
-    key = brief.model_dump_json()
+    key = brief.checkpoint_key()
     path = Path(db_path)
     dest = Path(output_json).resolve()
     markdown = Path(output_json).with_suffix(".md")
-    html = Path(output_json).with_suffix(".html")
     if markdown.resolve() == dest:
         raise ValueError("JSON and Markdown output paths must differ")
-    outputs = {dest, markdown.resolve(), html.resolve()}
-    if len(outputs) != 3:
-        raise ValueError("HTML output must differ from JSON and Markdown")
+    outputs = {dest, markdown.resolve()}
     if outputs & {
         path.resolve(),
         Path(str(path.resolve()) + "-wal"),
@@ -610,7 +743,7 @@ def run_pipeline(
         db = SurveyDB(path)
         try:
             db.start(key, states)
-            db.verify_found_states()
+            db.verify_found_states(capture_only=capture_only)
             client = CodexClient()
             fetcher = SnapshotFetcher(
                 snapshots_dir,
@@ -635,6 +768,7 @@ def run_pipeline(
                     judge_model=judge_model,
                     flagged_judge_model=flagged_judge_model,
                     flagged_judge_effort=flagged_judge_effort,
+                    capture_only=capture_only,
                 )
                 started = time.monotonic()
                 try:
@@ -661,9 +795,9 @@ def run_pipeline(
                 retry = "none"
                 if status in {"site_unreachable", "timeout"}:
                     retry = "transient_retryable"
-                elif status not in {"found", "confirmed_absence"}:
+                elif status not in {"found", "captured", "confirmed_absence"}:
                     retry = "correlated_structural"
-                if status != "found" and work.usable:
+                if status not in {"found", "captured"} and work.usable:
                     result.setdefault(
                         "consulted_urls",
                         list(dict.fromkeys(snap["final_url"] for snap in work.usable)),
@@ -692,11 +826,9 @@ def run_pipeline(
                 round(time.monotonic() - wall_start, 3), round(sum(durations), 3)
             )
             db.conn.close()
-            bundles = {}
-            summary = summarize_db(path, key, bundles=bundles)
+            summary = summarize_db(path, key)
             export_json(summary, output_json)
             export_markdown(summary, markdown)
-            export_html(summary, html, bundles=bundles)
             print(format_report(summary))
         return summary
 
@@ -714,6 +846,7 @@ def main(argv=None):
     parser.add_argument("--rerun", action="store_true")
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--skip-completeness", action="store_true")
+    parser.add_argument("--capture-only", action="store_true")
     parser.add_argument("--judge-model", default=C.DEFAULT_JUDGE_MODEL)
     parser.add_argument("--flagged-judge-model", default=C.DEFAULT_FLAGGED_JUDGE_MODEL)
     parser.add_argument(
@@ -730,7 +863,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         brief = (
-            ResearchBrief.model_validate_json(args.brief_json.read_text())
+            load_brief_json(
+                args.brief_json.read_text(), allow_capture_only=args.capture_only
+            )
             if args.brief_json
             else wiretapping()
         )
@@ -747,11 +882,12 @@ def main(argv=None):
             args.interactive_captcha,
             refresh=args.refresh,
             skip_completeness=args.skip_completeness,
+            capture_only=args.capture_only,
             judge_model=args.judge_model,
             flagged_judge_model=args.flagged_judge_model,
             flagged_judge_effort=args.flagged_judge_effort,
         )
-    except ValueError as exc:
+    except (OSError, ValidationError, ValueError) as exc:
         parser.error(str(exc))
     return 0
 

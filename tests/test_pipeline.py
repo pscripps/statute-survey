@@ -669,11 +669,28 @@ class Pipeline(unittest.TestCase):
         self.brief = ResearchBrief(
             **dict(self.brief.model_dump(), universality="patchwork")
         )
+        # Patchwork mode also requires identifiable checked official URLs + explanations.
         disc.update(
             official_urls=[],
             notes="Official index and statutory title searches found no governing section.",
         )
-        self.assertEqual(self.execute()["counts"], {"confirmed_absence": 1})
+        self.assertEqual(self.execute()["counts"], {"unusable_source": 1})
+        first = dict(
+            disc,
+            official_urls=[],
+            suspected_absence=True,
+            notes=f"Checked {URL}; no governing statute found.",
+        )
+        second = dict(
+            disc,
+            official_urls=[],
+            suspected_absence=True,
+            notes=f"Checked {REMEDY}; title index lists no applicable provision.",
+        )
+        self.client.discover_state.side_effect = [first, second]
+        summary = self.execute(rerun=True)
+        self.assertEqual(summary["counts"], {"confirmed_absence": 1})
+        self.assertEqual(summary["rows"][0]["consulted_urls"], [URL, REMEDY])
         self.client.distill_state.assert_not_called()
 
     def test_schema_drift(self):
@@ -950,6 +967,8 @@ class Pipeline(unittest.TestCase):
 
     def test_existing_window_completeness_gap(self):
         # The new target was not among the hints used to slice the document.
+        # Completeness allows one re-window on the windowed URL; when the section
+        # is still absent, missing_sections is logged and no wasted re-distill runs.
         self.client.check_statutory_completeness.return_value.update(
             official_urls=[URL], expected_cite_tokens=["9.73.099", "9.73.060"]
         )
@@ -960,7 +979,7 @@ class Pipeline(unittest.TestCase):
                 "SELECT detail FROM attempts WHERE stage='missing_sections'"
             ).fetchone()
         self.assertEqual(json.loads(detail), ["9.73.099"])
-        self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(self.http.call_count, 3)
         self.assertEqual(row["models"]["judge"]["model"], runner.C.DEFAULT_JUDGE_MODEL)
 
     def test_unattended_gated_refresh_retains_evidence(self):
@@ -1308,6 +1327,7 @@ class Pipeline(unittest.TestCase):
             {
                 "refresh": True,
                 "skip_completeness": True,
+                "capture_only": False,
                 "judge_model": "basic",
                 "flagged_judge_model": "strong",
                 "flagged_judge_effort": "medium",
@@ -1414,24 +1434,12 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
         self.assertEqual(self.client.distill_state.call_count, 2)
 
-    def test_html_collision_before_writes(self):
-        self.output = self.output.with_suffix(".html")
-        with self.assertRaisesRegex(ValueError, "HTML"):
-            self.execute()
-        self.assertFalse(self.db.exists())
-        self.output = self.output.with_suffix(".json")
-        self.db = self.output.with_suffix(".html")
-        with self.assertRaisesRegex(ValueError, "SQLite"):
-            self.execute()
-
-    def test_html_export_and_cli_evidence(self):
+    def test_no_auto_html_export_and_standalone_cli_evidence(self):
         from statute_ops.render_html import main
 
         self.execute(["WA", "NM"])
-        html = self.output.with_suffix(".html").read_text()
-        self.assertIn("RCW 9.73.030. <mark>" + QUOTE + "</mark> The fixture", html)
-        self.assertEqual(html.count("Full captured statute text"), 2)
-        self.assertIn("Captured ", html)
+        self.assertFalse(self.output.with_suffix(".html").exists())
+        rendered = []
         for flag, path in [
             ("--db", self.db),
             ("--snapshots-dir", self.root / "snapshots"),
@@ -1447,4 +1455,9 @@ class Pipeline(unittest.TestCase):
                     str(path),
                 ]
             )
-            self.assertEqual(other.read_text(), html)
+            html = other.read_text()
+            self.assertIn("RCW 9.73.030. <mark>" + QUOTE + "</mark> The fixture", html)
+            self.assertEqual(html.count("Full captured statute text"), 2)
+            self.assertIn("Captured ", html)
+            rendered.append(html)
+        self.assertEqual(rendered[0], rendered[1])

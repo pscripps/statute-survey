@@ -20,6 +20,7 @@ DEFAULT_DISCOVERY_MODEL = DEFAULT_DISTILL_MODEL = os.environ.get(
 DEFAULT_DISCOVERY_EFFORT = DEFAULT_DISTILL_EFFORT = DEFAULT_JUDGE_EFFORT = "low"
 STATUS_ENUM = frozenset(
     {
+        "captured",
         "found",
         "confirmed_absence",
         "blocked_needs_browser",

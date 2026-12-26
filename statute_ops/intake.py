@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Annotated, Literal
 
@@ -53,23 +54,57 @@ class ColumnSpec(Locked):
         return list(dict.fromkeys((*self.allowed_values, *extra)))
 
 
-class ResearchBrief(Locked):
+class CaptureBrief(Locked):
     prompt: Text
     topic: Text
     conduct_scope: Text
-    exclusions: tuple[Text, ...]
+    actor: Text | None = None
+    exclusions: tuple[Text, ...] = ()
     universality: Literal["universal", "patchwork"]
-    columns: Annotated[tuple[ColumnSpec, ...], Field(min_length=1)]
+    lawyer_objective: Text | None = None
 
     @model_validator(mode="after")
-    def check_brief(self):
+    def check_capture_brief(self):
         ok, reason = validate_prompt(self.prompt)
         if not ok:
             raise ValueError(reason)
-        if len({c.name for c in self.columns}) != len(self.columns):
+        return self
+
+
+    def checkpoint_key(self) -> str:
+        """Serialize brief for SQLite checkpoint identity, preserving legacy keys when new optional fields are unset."""
+        data = self.model_dump()
+        for opt in ("actor", "lawyer_objective", "map_column"):
+            if opt in data and data[opt] is None:
+                data.pop(opt)
+        return json.dumps(data, separators=(",", ":"))
+
+
+class ResearchBrief(CaptureBrief):
+    columns: Annotated[tuple[ColumnSpec, ...], Field(min_length=1)]
+    map_column: Text | None = None
+
+    @model_validator(mode="after")
+    def check_brief(self):
+        names = {c.name for c in self.columns}
+        if len(names) != len(self.columns):
             raise ValueError("Duplicate column names")
+        if self.map_column is not None and self.map_column not in names:
+            raise ValueError(f"map_column {self.map_column!r} not in columns")
         return self
 
 
 def build_locked_brief(**fields):
     return ResearchBrief(**fields)
+
+
+def load_brief_json(raw: str, *, allow_capture_only: bool = False):
+    data = ResearchBrief.model_validate_json(raw) if not allow_capture_only else None
+    if data is not None:
+        return data
+    import json
+
+    parsed = json.loads(raw)
+    if isinstance(parsed, dict) and "columns" in parsed:
+        return ResearchBrief.model_validate(parsed)
+    return CaptureBrief.model_validate(parsed)

@@ -17,6 +17,18 @@ def read_result(data):
     return result
 
 
+def capture_scope(brief_dict):
+    return (
+        brief_dict.get("prompt"),
+        brief_dict.get("topic"),
+        brief_dict.get("conduct_scope"),
+        brief_dict.get("actor"),
+        tuple(brief_dict.get("exclusions") or ()),
+        brief_dict.get("universality"),
+        brief_dict.get("lawyer_objective"),
+    )
+
+
 def valid_capture(record, state, digest):
     if not isinstance(record, dict) or record.get("sha256") != digest:
         return False
@@ -64,7 +76,7 @@ def verified_bundle(conn, state, run, result):
     needed = set(result.get("operative_section_urls", []))
     if "start_of_act_url" in result:
         needed.add(result["start_of_act_url"])
-        needed.update(c["source_url"] for c in result["columns"])
+        needed.update(c["source_url"] for c in result.get("columns", ()))
     return bundle if needed <= urls else []
 
 
@@ -110,6 +122,18 @@ class SurveyDB:
             )
 
     def start(self, brief, states):
+        try:
+            parsed = json.loads(brief)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            changed = False
+            for opt in ("actor", "lawyer_objective", "map_column"):
+                if opt in parsed and parsed[opt] is None:
+                    parsed.pop(opt)
+                    changed = True
+            if changed:
+                brief = json.dumps(parsed, separators=(",", ":"))
         self.verified = {}
         self.previous = {}
         self.finished_states = set()
@@ -120,14 +144,14 @@ class SurveyDB:
                 (brief, json.dumps(states)),
             ).lastrowid
 
-    def verify_found_states(self):
+    def verify_found_states(self, *, capture_only=False):
         rows = self.conn.execute(
             "SELECT state,run,status,result FROM state_results WHERE brief=?",
             (self.brief,),
         ).fetchall()
         for state, run, status, data in rows:
             result = read_result(data)
-            if status == "found":
+            if status in {"found", "captured"}:
                 bundle = verified_bundle(self.conn, state, run, result)
                 if not bundle:
                     with self.conn:
@@ -137,57 +161,117 @@ class SurveyDB:
                         )
                     continue
                 self.verified[state] = bundle
-                self.previous[state] = result
+                if status == "found":
+                    self.previous[state] = result
+                if status == "found" or capture_only:
+                    self.finished_states.add(state)
+                continue
             self.finished_states.add(state)
 
     def finished(self, state):
         return state in self.finished_states
 
+    def capture_key(self, state):
+        """Return the latest brief key for a matching capture-scope checkpoint."""
+        target = capture_scope(json.loads(self.brief))
+        with self.lock:
+            for (key,) in self.conn.execute(
+                "SELECT brief FROM state_results WHERE state=? AND status IN ('captured','found') ORDER BY run DESC",
+                (state,),
+            ):
+                if key == self.brief:
+                    continue
+                if capture_scope(json.loads(key)) == target:
+                    return key
+        return None
+
     def track1_key(self, state, legacy_key):
         # Match only the input scope and column schema for evidence reuse.
         # Approved answers still require the exact current brief.
+        legacy = json.loads(legacy_key)
+        if "columns" not in legacy:
+            return None
+        for opt in ("actor", "lawyer_objective", "map_column"):
+            if legacy.get(opt) is None:
+                legacy.pop(opt, None)
         with self.lock:
             for (key,) in self.conn.execute(
                 "SELECT brief FROM state_results WHERE state=? ORDER BY run DESC",
                 (state,),
             ):
                 saved = json.loads(key)
+                if "columns" not in saved:
+                    continue
                 if any(
                     "boundary_examples" in col or "require_in_section" in col
                     for col in saved["columns"]
                 ):
                     continue
+                for opt in ("actor", "lawyer_objective", "map_column"):
+                    if saved.get(opt) is None:
+                        saved.pop(opt, None)
                 for col in saved["columns"]:
                     col.pop("core", None)
                     col.pop("baseline_rule", None)
-                if saved == json.loads(legacy_key):
+                if saved == legacy:
                     return key
+
+    def _scope_keys(self, state, legacy_key):
+        keys = [self.brief]
+        if legacy_key and legacy_key not in keys:
+            keys.append(legacy_key)
+        cap_key = self.capture_key(state)
+        if cap_key and cap_key not in keys:
+            keys.append(cap_key)
+        return keys
+
+    def prior_start_url(self, state, legacy_key):
+        keys = self._scope_keys(state, legacy_key)
+        with self.lock:
+            for key in keys:
+                row = self.conn.execute(
+                    "SELECT result FROM state_results WHERE state=? AND brief=? "
+                    "AND status IN ('captured','found') ORDER BY run DESC LIMIT 1",
+                    (state, key),
+                ).fetchone()
+                if row:
+                    url = read_result(row[0]).get("start_of_act_url")
+                    if url:
+                        return url
+        return None
 
     def prior_bundle(self, state, legacy_key):
         if state in self.verified:
             return self.verified[state]
+        keys = self._scope_keys(state, legacy_key)
+        placeholders = ",".join("?" for _ in keys)
         with self.lock:
-            row = self.conn.execute(
-                "SELECT run,result FROM state_results WHERE state=? AND brief IN (?,?) ORDER BY brief=? DESC LIMIT 1",
-                (state, self.brief, legacy_key, self.brief),
-            ).fetchone()
-            if row:
-                bundle = verified_bundle(self.conn, state, row[0], json.loads(row[1]))
-                if bundle:
-                    return bundle
+            for key in keys:
+                row = self.conn.execute(
+                    "SELECT run,result FROM state_results WHERE state=? AND brief=? LIMIT 1",
+                    (state, key),
+                ).fetchone()
+                if row:
+                    bundle = verified_bundle(
+                        self.conn, state, row[0], json.loads(row[1])
+                    )
+                    if bundle:
+                        return bundle
             latest = self.conn.execute(
                 "SELECT max(s.run) FROM snapshots s JOIN runs r ON r.id=s.run "
-                "WHERE s.state=? AND r.brief IN (?,?) AND json_extract(s.capture,'$.usability_ok')=1",
-                (state, self.brief, legacy_key),
+                f"WHERE s.state=? AND r.brief IN ({placeholders}) AND json_extract(s.capture,'$.usability_ok')=1",
+                (state, *keys),
             ).fetchone()[0]
             return verified_bundle(self.conn, state, latest, {}) if latest else []
 
     def discovery_urls(self, state, legacy_key):
+        keys = self._scope_keys(state, legacy_key)
+        placeholders = ",".join("?" for _ in keys)
         with self.lock:
             last = self.conn.execute(
                 "SELECT max(run) FROM attempts JOIN runs ON runs.id=attempts.run "
-                "WHERE state=? AND brief IN (?,?) AND stage='discovery_result'",
-                (state, self.brief, legacy_key),
+                f"WHERE state=? AND brief IN ({placeholders}) AND stage='discovery_result'",
+                (state, *keys),
             ).fetchone()[0]
             return [
                 url
@@ -199,12 +283,14 @@ class SurveyDB:
             ]
 
     def hints(self, state, legacy_key):
+        keys = self._scope_keys(state, legacy_key)
+        placeholders = ",".join("?" for _ in keys)
         with self.lock:
             hints = []
             for (detail,) in self.conn.execute(
                 "SELECT detail FROM attempts JOIN runs ON runs.id=attempts.run "
-                "WHERE state=? AND brief IN (?,?) AND stage IN ('discovery_result','completeness_result') ORDER BY attempts.id DESC",
-                (state, self.brief, legacy_key),
+                f"WHERE state=? AND brief IN ({placeholders}) AND stage IN ('discovery_result','completeness_result') ORDER BY attempts.id DESC",
+                (state, *keys),
             ):
                 tokens = json.loads(detail).get("expected_cite_tokens")
                 if tokens:

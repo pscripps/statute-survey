@@ -512,13 +512,11 @@ footer{justify-content:start;flex-wrap:wrap;margin-top:22px;padding:14px 0 25px;
  body:has(#comparison[open]) #sheet{display:none!important}
 }
 
-#column{font:inherit;color:inherit;background:var(--hk-surface);border:1px solid var(--hk-soft-line);border-radius:6px;padding:5px}
 .topicBody pre{white-space:pre-wrap;font-size:14px;line-height:1.55}
-.topicBody,.requirement span,#changes,#tip{overflow-wrap:anywhere}
+.topicBody,.requirement span,#tip{overflow-wrap:anywhere}
 #tip{max-width:90vw}
 mark{background:#f1d796;color:#211a0e}
-.rules h3,#changes h3{margin-top:12px}
-#file{max-width:100%;margin:6px 0}
+.rules h3{margin-top:12px}
 </style>
 
 <meta name="mvp-html-kit" content="0.1.0"><style id="palette"></style></head>
@@ -556,13 +554,12 @@ mark{background:#f1d796;color:#211a0e}
     <div id="tip" hidden></div><div id="listBar" hidden><span id="listCount"></span></div><div id="rows" role="group" aria-label="Matching states. Use arrow keys to move and Enter to select." hidden></div>
     <div id="noResults" hidden><strong>No matching states</strong><p>Try a state name or its two-letter code.</p><button type="button" id="reset">Clear search</button></div>
     <div id="legend" role="group" aria-label="Highlight states by category"></div>
-    <div class="extras"@@hidden@@><label>Color by <select id="column">@@options@@</select></label></div>
    </div>
   </section>
   <aside id="profile" aria-label="State details" tabindex="-1"></aside>
 </div>
 <div role="status" class="sr" id="status"></div>
-<footer><span>Official codified state statutes only · No case-law checking</span></footer>
+<footer><span>Official state statutes only. Does not include case law or regulations.</span></footer>
 </main>
 <dialog class="hk-dialog" id="sheet" aria-label="State guide">
  <button type="button" data-hk-close data-hk-initial-focus class="close" aria-label="Back to states"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
@@ -574,12 +571,8 @@ mark{background:#f1d796;color:#211a0e}
   <p class="aboutLead">@@prompt@@</p>
   <section class="aboutSection"><h3>Scope</h3><p>@@scope@@</p>@@exclusions@@</section>
   <section class="aboutSection"><h3>Methodology</h3>
-   <p>The survey checks official codified statutes only. Each finding is checked against saved text and reviewed independently. A gap in the captured text does not establish that a law is absent. No case law was reviewed.</p>
+   <p>This map reflects official state statutes only. Each summary is verified against captured statutory text. A gap in captured text does not establish that a law is absent. No case law or regulations were reviewed.</p>
    <details><summary>Classification criteria</summary><div class="rules">@@rules@@</div></details>
-  </section>
-  <section class="aboutSection"><h3>Compare export</h3>
-   <input id="file" type="file" accept=".json" aria-label="Choose another survey export">
-   <p id="message" role="status"></p><div id="changes" hidden></div>
   </section>
   <p class="aboutCredit">State outlines from U.S. Atlas, based on U.S. Census boundaries.</p>
  </div>
@@ -818,17 +811,35 @@ const grid = [
 ].join(' ').split(' ');
 const $=id=>document.getElementById(id);
 const icon=(id,small=false)=>`<svg class="icon${small?' small':''}" aria-hidden="true"><use href="#${id}"/></svg>`;
-const {names,rows,columns,compare}=JSON.parse($('payload').textContent);
+const {names,rows,columns,mapColumn}=JSON.parse($('payload').textContent);
 const entries=Object.fromEntries(Object.keys(names).map(c=>[c,$('proof-'+c).content]));
 const key='<i class="key" aria-hidden="true"></i>';
-const column=$('column');
 const label=value=>String(value??'').replaceAll('_',' ');
-const labels={
- confirmed_absence:'No state statute found',blocked_needs_browser:'Portal access blocked',
- failed_validation:'Validation failed',unusable_source:'Unusable source',
- not_in_section:'Outside captured text',missing:'Outside survey'
+const statusGroup={
+ site_unreachable:'site_unreachable',
+ stale_unreachable:'site_unreachable',
+ timeout:'incomplete_capture',
+ failed_validation:'incomplete_capture',
+ failed_judge:'incomplete_capture',
+ rejected_off_topic:'incomplete_capture',
+ unusable_source:'incomplete_capture',
+ error:'incomplete_capture',
+ captured:'incomplete_capture',
 };
-const bucket=c=>rows[c]?.status==='found' ? rows[c].values[column.value]||'found' : rows[c]?.status||'missing';
+const labels={
+ confirmed_absence:'No state statute found',
+ blocked_needs_browser:'Portal access required',
+ site_unreachable:'Official site temporarily unreachable',
+ incomplete_capture:'Incomplete capture',
+ not_in_section:'Not stated in the sections reviewed',
+ missing:'Outside survey'
+};
+const bucket=c=>{
+ const status=rows[c]?.status;
+ if(!status)return 'missing';
+ if(status==='found')return (mapColumn ? rows[c].values[mapColumn] : '')||'found';
+ return statusGroup[status]||status;
+};
 const groups=new Map();
 const kind=c=>groups.get(bucket(c)).kind;
 const groupName=c=>groups.get(bucket(c)).title;
@@ -850,7 +861,6 @@ const narrow=matchMedia('(max-width: 875px)');
 const sheet=$('sheet'), panel=$('profile'), input=$('query');
 let selected=Object.hasOwn(entries,codeFromHash())?codeFromHash():initial;
 const previous=history.state?.atlas?.selected===selected?history.state.atlas:null;
-if(previous?.column)column.value=previous.column;
 let marked='',view='map',prior='',results=[],timer,composing=false;
 const fragment=(entry,selector)=>entry.querySelector(selector)?.outerHTML||'';
 const citation=e=>fragment(e,'.citation');
@@ -901,7 +911,7 @@ function paint(){
 }
 function renderMode(){
  groups.clear();
- const values=columns.find(col=>col.name===column.value)?.allowed_values||[];
+ const values=columns.find(col=>col.name===mapColumn)?.allowed_values||[];
  const palette=['shared','referral','differs','work','special'];
  for(const value of new Set([...values,'other','not_in_section',...codes.map(bucket)])){
   const states=codes.filter(c=>bucket(c)===value);
@@ -1048,7 +1058,6 @@ function bindSearch(){
  input.oninput=()=>{clearTimeout(timer);if(!composing)timer=setTimeout(renderResults,75)};
  $('mapButton').onclick=()=>switchView('map');
  $('listButton').onclick=()=>switchView('list');
- column.onchange=()=>{marked='';renderMode();renderResults();rememberView()};
  $('reset').onclick=$('clear').onclick=clearSearch;
  input.onkeydown=e=>{
   if(e.isComposing||composing)return;
@@ -1134,7 +1143,7 @@ function init(){
 }
 function rememberView(){
   const expanded=Array.from(panel.querySelectorAll('details[open]'),d=>d.dataset.topic);
-  const atlas={selected,view,column:column.value,marked,query:input.value,top:$('rows').scrollTop,expanded,focusId:document.activeElement.id,focusCode:document.activeElement.dataset.code};
+  const atlas={selected,view,marked,query:input.value,top:$('rows').scrollTop,expanded,focusId:document.activeElement.id,focusCode:document.activeElement.dataset.code};
   history.replaceState({atlas},'',location.href);
  }
 function rememberEvents(){
@@ -1148,48 +1157,6 @@ function rememberEvents(){
  }
 init();
 rememberEvents();
-function add(parent,tag,content=""){
-  const node = document.createElement(tag);
-  node.textContent = content;
-  parent.append(node);
-  return node;
-}
-function differences(other){
-  const body = $("changes");
-  body.replaceChildren();
-  const diff = (a,b)=>a===b?"":(a||"–")+" → "+(b||"–");
-  for(const k of Object.keys(names)){
-    const a = rows[k], b = other[k];
-    const statusChange = diff(a?.status,b?.status), citation = diff(a?.citation,b?.citation);
-    const values = [];
-    for(const key of new Set([...Object.keys(a?.values||{}),...Object.keys(b?.values||{})])){
-      const change = diff(a?.values[key],b?.values[key]);
-      if(change) values.push(label(key)+": "+label(change));
-    }
-    if(!statusChange && !citation && !values.length) continue;
-    const section=add(body,"div");
-    add(section,"h3",names[k]);
-    for(const text of [label(statusChange),citation,...values]) if(text)add(section,"p",text);
-  }
-  $("changes").hidden = !body.children.length;
-  $("message").textContent = body.children.length+" changed states · This report → comparison export";
-}
-if(compare) differences(compare);
-$("file").onchange = async e=>{
-  const file = e.target.files[0];
-  if(!file) return;
-  try{
-    const other = JSON.parse(await file.text());
-    differences(Object.fromEntries(other.rows.map(r=>{
-      if(!Object.hasOwn(names,r.state)||typeof r.status!=="string") throw Error();
-      return [r.state,{status:r.status,citation:r.exact_citation||"",
-        values:Object.fromEntries((r.columns||[]).map(c=>[c.name,c.value]))}];
-    })));
-  }catch{
-    $("changes").hidden=true;
-    $("message").textContent="Could not read this file. Choose a survey summary JSON.";
-  }
-};
 </script>
 </body>
 </html>

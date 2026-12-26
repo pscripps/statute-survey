@@ -31,3 +31,6 @@ class PublicDocs(unittest.TestCase):
                 self.assertNotRegex(
                     doc.lower(), "unchecked|unverified|open.question|settled_status"
                 )
+        skill_doc = (ROOT / "SKILL.md").read_text()
+        for phrase in ("--capture-only", "CaptureBrief", "render_html"):
+            self.assertIn(phrase, skill_doc)

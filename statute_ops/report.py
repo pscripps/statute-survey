@@ -37,7 +37,7 @@ def summarize_db(db_path, brief=None, *, bundles=None):
         ):
             result = read_result(data)
             result.pop("_completeness_done", None)
-            if status == "found":
+            if status in {"found", "captured"}:
                 bundle = verified_bundle(db, state, run, result)
                 if not bundle:
                     continue
@@ -46,27 +46,53 @@ def summarize_db(db_path, brief=None, *, bundles=None):
             result.setdefault("retry_class", "none")
             result.setdefault("cache_status", "unknown")
             rows.append(dict(**result, state=state, status=status))
+    brief_data = json.loads(brief) if brief else None
+    warnings = (
+        compute_schema_drift_warnings(rows, ResearchBrief.model_validate(brief_data))
+        if brief_data and brief_data.get("columns")
+        else []
+    )
     return {
-        "brief": json.loads(brief) if brief else None,
+        "brief": brief_data,
         "rows": rows,
         "wall_elapsed_s": times[0],
         "sum_state_elapsed_s": times[1],
         "counts": dict(sorted(Counter(r["status"] for r in rows).items())),
-        "warnings": compute_schema_drift_warnings(
-            rows, ResearchBrief.model_validate_json(brief)
-        )
-        if brief
-        else [],
+        "warnings": warnings,
     }
 
 
 def format_report(summary):
-    return "\n".join(
-        [
-            *(f"{status}: {count}" for status, count in summary["counts"].items()),
-            *summary["warnings"],
-        ]
-    )
+    lines = [
+        *(f"{status}: {count}" for status, count in summary["counts"].items()),
+        *summary["warnings"],
+    ]
+    rows = summary.get("rows", [])
+    blocked = [r["state"] for r in rows if r["status"] == "blocked_needs_browser"]
+    if blocked:
+        lines.append(
+            f"CAPTCHA / browser access required ({len(blocked)}): {', '.join(blocked)} "
+            "(rerun with --interactive-captcha to resolve, or render with unresolved states marked)"
+        )
+    other_unresolved = [
+        f"{r['state']} ({r['status']})"
+        for r in rows
+        if r["status"]
+        in {
+            "site_unreachable",
+            "unusable_source",
+            "failed_validation",
+            "failed_judge",
+            "rejected_off_topic",
+            "timeout",
+            "error",
+        }
+    ]
+    if other_unresolved:
+        lines.append(
+            f"Other unresolved states ({len(other_unresolved)}): {', '.join(other_unresolved)}"
+        )
+    return "\n".join(lines)
 
 
 def format_markdown_report(summary):

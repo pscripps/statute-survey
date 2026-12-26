@@ -46,15 +46,13 @@ python -m statute_ops.runner \
   --visible-browser
 ```
 
-Open `survey_output.html` locally to filter the map and matrix, inspect highlighted quotes and compare another JSON export. The reader includes the full cleaned captures, so keep it with the private run files.
-
-To rebuild it from a saved export, run:
+To build the standalone HTML reader from a saved export, run:
 
 ```sh
-python -m statute_ops.render_html --summary-json survey_output.json --output-html report.html --db run.db --compare-json refresh.json
+python -m statute_ops.render_html --summary-json survey_output.json --output-html report.html --db run.db
 ```
 
-Omit `--compare-json` to choose the comparison later. For exports with snapshot IDs, `--snapshots-dir` can replace `--db`. With neither source, the reader shows the exported quotes without surrounding text.
+For exports with snapshot IDs, `--snapshots-dir` can replace `--db`. With neither source, the reader shows the exported quotes without surrounding text. The reader includes the full cleaned captures, so keep it with the private run files.
 
 Every run also writes the JSON dataset (`survey_output.json`) and a companion Markdown summary (`survey_output.md`) with hyperlinked official citations, per-state timing, and a grouped triage queue (separating `blocked_needs_browser`, `site_unreachable` transitory outages, `failed_validation`, `failed_judge`, and `unusable_source`).
 
@@ -62,6 +60,7 @@ Every run also writes the JSON dataset (`survey_output.json`) and a companion Ma
 
 Use the same database and brief to resume. The runner skips completed states and checks the integrity of found rows before resuming. Only one process can write in a database directory at a time.
 
+- `--capture-only` accepts either a `CaptureBrief` (no columns) or a `ResearchBrief` and runs official-text capture only, checkpointing `captured`, `confirmed_absence`, or unresolved states and immediately surfacing any CAPTCHA or unresolved states. A subsequent full `ResearchBrief` run automatically reuses verified `captured` disk bundles without re-fetching while keeping completeness search active.
 - `--rerun` reviews verified disk captures again. It skips initial discovery and retrieval when usable evidence exists. The completeness check can still add new official sources.
 - `--refresh` revisits known official URLs. It takes precedence over `--rerun`. When normalized text, destinations and brief match an approved row, Python reuses the answer without model calls. If the prior run skipped completeness, a default refresh performs it. A failed refresh retains the old evidence and marks it `stale_unreachable`.
 - `--skip-completeness` skips only the companion search. New findings still require validation and blind review.

@@ -65,9 +65,14 @@ def section_patterns(tokens):
         citation = token.translate(DASHES).rsplit("§", 1)[-1]
         match = re.search(r"\d+[A-Za-z]*(?:[.:-][\dA-Za-z]+)*", citation)
         if match:
-            yield (
-                r"(?<!\w)(?<!\d[.:-])" + re.escape(match[0]) + r"(?!\w|[.:-][\da-zA-Z])"
+            # Inline HTML spans on some state sites (e.g. IN Title_35.html)
+            # glue a 3+ letter heading word directly onto a digit-ending section number.
+            trailing = (
+                r"(?!\d|_|[A-Za-z]{1,2}(?![A-Za-z])|[.:-][\da-zA-Z])"
+                if match[0][-1].isdigit()
+                else r"(?!\w|[.:-][\da-zA-Z])"
             )
+            yield r"(?<!\w)(?<!\d[.:-])" + re.escape(match[0]) + trailing
 
 
 def validate_snapshot_text(
@@ -251,9 +256,20 @@ def is_windowed(snapshot):
     )
 
 
+_STATE_CODE_PREFIX = (
+    r"\b(?:"
+    r"(?:RCW|NRS|IC|ORS|MCL|ARS|CRS|HRS|KRS|OCGA|KSA|MSA|NMSA|NDCC|ORC|SDCL|TCA|UCA|VSA|WSA|RSA|CGS|GS|RS)\b"
+    r"|(?:A\.R\.S|A\.S|C\.G\.S|C\.R\.S|H\.R\.S|I\.C|K\.R\.S|K\.S\.A|M\.C\.L|M\.S\.A|N\.D\.C\.C|N\.M\.S\.A|N\.R\.S|O\.C\.G\.A|O\.R\.C|O\.R\.S|R\.C\.W|R\.S|S\.D\.C\.L|T\.C\.A|U\.C\.A|V\.S\.A|W\.S\.A|W\.S)\."
+    r")(?:[^\S\n]*§+[^\S\n]*|[^\S\n]+)"
+)
+
+
 def heading_patterns(pattern):
-    marker = r"(?:\bsection\b|\bsec\.|§+)\s*"
-    return rf"^[^\S\n]*(?:{marker}|RCW\s+)?{pattern}", marker + pattern
+    marker = r"(?:\bsection\b|\bsec\.|§+)[\s\u00a0\u2002\u2003\u2009]*"
+    return (
+        rf"^[^\S\n]*(?:{marker}|{_STATE_CODE_PREFIX})?{pattern}",
+        marker + pattern,
+    )
 
 
 def section_window(text, tokens):

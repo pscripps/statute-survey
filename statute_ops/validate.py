@@ -62,7 +62,12 @@ def section_present(token, text, *, heading=False):
     if "/" in token or (":" in token and "-" not in token.split(":")[0]):
         variants.add(re.split(r"[:/]", token)[-1])
     for variant in variants:
-        pattern = r"(?<![\w.\-:/])" + re.escape(variant) + r"(?!\w|[.\-:/]\d)"
+        trailing = (
+            r"(?!\d|_|[A-Za-z]{1,2}(?![A-Za-z])|[.\-:/]\d)"
+            if variant[-1].isdigit()
+            else r"(?!\w|[.\-:/]\d)"
+        )
+        pattern = r"(?<![\w.\-:/])" + re.escape(variant) + trailing
         patterns = heading_patterns(pattern) if heading else (pattern,)
         if any(re.search(p, text, re.IGNORECASE | re.MULTILINE) for p in patterns):
             return True
