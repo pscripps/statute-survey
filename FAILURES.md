@@ -33,7 +33,7 @@ Permanent record of failure modes uncovered across earlier statutory-survey prot
 4. **Hardcoded URLs hiding broken discovery:** Earlier smoke tests hardcoded official URLs for WA, MA, NY, and AL, never proving live citation discovery end-to-end.
 5. **Ephemeral text instead of persisted real snapshots:** Earlier prototypes discarded fetched text after each run and never saved structured snapshots (HTTP metadata, final URL, fetch tier, SHA-256, cleaned text, HTML/PDF provenance) to disk for audit and blind-judge replay.
 6. **Unpinned models and freehand JSON parsing:** Running `codex exec` without a pinned model or `--output-schema` forced regex fence-stripping. Every LLM call must use `-s read-only --ephemeral --ignore-user-config --output-schema` with a pinned model.
-7. **Conflating absence, technical blocks, and unusable sources:** `confirmed_absence` (patchwork topic, clean negative search), `blocked_needs_browser` (Lexis/CAPTCHA/403 after browser retry), `site_unreachable` (only connection or HTTP 5xx failures), and `unusable_source` (bill markup, JS shell, soft-404) are distinct statuses and must never be merged.
+7. **Conflating absence, technical blocks, and unusable sources:** `confirmed_absence` (two documented negative official searches), `blocked_needs_browser` (Lexis/CAPTCHA/403 after browser retry), `site_unreachable` (only connection or HTTP 5xx failures), and `unusable_source` (bill markup, JS shell, soft-404) are distinct statuses and must never be merged.
 8. **Post-hoc regex categorization over prose:** Regex-parsing prose findings into display buckets with a default arm caused silent drift. Canonical bucket values must be schema-locked at distillation time and validated deterministically.
 9. **Prototype smoke failures motivating the reset (0/5):** Earlier 5-state wiretapping smoke runs produced 2 `unusable_source` (AL GraphQL error, NY <300 chars), 1 `blocked` (GA Lexis), and 2 `failed` (MA 46>45 words, WA overstated overview), confirming that a first-principles Python-owned pipeline was required.
 
@@ -87,3 +87,9 @@ Batch: `HI, NJ, NM, CO, WY, IL, LA, KY, ND, CA` (wiretapping, `gpt-6-luna`). Res
 1. **Civil vs. criminal statutory splits missed by single-pass discovery (`CT`, `AL`, `KY`, `MT`, `ND`, `SD`, `VT`):** Many states split a single legal regime across separate titles or chapters (for example, Connecticut's civil eavesdropping remedy in `Conn. Gen. Stat. § 52-570d` vs. its criminal wiretap offense in `§§ 53a-187` to `53a-189`, or Alabama's `Title 13A` criminal eavesdropping vs. `Title 20, Ch. 2B` wiretapping). Because the blind judge only inspects snapshots Python actually captured, a row that grabs only one half of a split regime passes all gates with `not_in_section` on the missing half.
 2. **Check split chapters independently.** After validation, search once for companion sections on official domains and repair malformed discovery URLs. The blind judge can assess only the statutory text captured.
 3. **Wrong target versus blocked access.** Rendering the same missing section in Chrome recovered none of eight historical attempts. Seek a different official URL. On gated publishers, retain hints and let the operator handle the challenge once.
+
+
+## 9. Classification boundaries
+
+1. A narrow exception can look like a second baseline rule. Resolve the lawyer’s ordinary scenario before classifying splits by medium or by civil and criminal regime.
+2. A statute limited to government interception cannot establish a private recording rule. Keep an off-topic capture separate from two independent official searches documenting absence.

@@ -477,11 +477,117 @@ class Pipeline(unittest.TestCase):
                 normalize(f"one\u00a0two{dash}par\u200bty"), "one two-party"
             )
 
+    def test_required_rule_search_then_flagged_repair(self):
+        consent, remedy = self.brief.columns
+        self.assertTrue(consent.require_in_section)
+        self.assertFalse(remedy.require_in_section)
+        self.assertEqual(len(consent.boundary_examples), 4)
+        self.assertIn("of others", consent.boundary_examples[-1])
+        self.client.discover_state.return_value["official_urls"] = [REMEDY]
+        partial = copy.deepcopy(self.row)
+        partial.update(exact_citation="RCW 9.73.060", operative_section_urls=[REMEDY])
+        partial["columns"][0].update(
+            value="not_in_section",
+            verbatim_quote="",
+            source_url=REMEDY,
+            finding="This section covers damages only.",
+        )
+        self.client.distill_state.side_effect = [partial, self.row]
+        self.client.check_statutory_completeness.return_value.update(
+            official_urls=[URL]
+        )
+        result = self.execute(
+            flagged_judge_model="strong", flagged_judge_effort="medium"
+        )["rows"][0]
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(
+            [call[0] for call in self.client.method_calls],
+            [
+                "discover_state",
+                "distill_state",
+                "check_statutory_completeness",
+                "distill_state",
+                "judge_state",
+            ],
+        )
+        self.assertEqual(
+            result["models"]["distill_repair"], {"model": "strong", "effort": "medium"}
+        )
+        self.assertEqual(len(self.client.distill_state.call_args.args[2]), 2)
+        self.assertEqual(result["models"]["judge"]["model"], "strong")
+
+    def test_required_rule_missing_without_new_evidence(self):
+        self.row["columns"][0].update(value="not_in_section", verbatim_quote="")
+        error = "consent: required core rule missing from captured section"
+        self.assertIn(
+            error, validate_row(self.row, self.brief, load_routes()["WA"], self.snaps)
+        )
+        patchwork = self.brief.model_copy(update={"universality": "patchwork"})
+        self.assertEqual(
+            validate_row(self.row, patchwork, load_routes()["WA"], self.snaps), []
+        )
+        result = self.execute()["rows"][0]
+        self.assertEqual(result["status"], "failed_validation")
+        self.assertEqual(result["issues"], [error])
+        self.client.distill_state.assert_called_once()
+        self.client.check_statutory_completeness.assert_called_once()
+        self.client.judge_state.assert_not_called()
+        self.client.reset_mock()
+        result = self.execute(rerun=True, skip_completeness=True)["rows"][0]
+        self.assertEqual(result["status"], "failed_validation")
+        self.client.check_statutory_completeness.assert_not_called()
+        self.assertEqual(result["models"]["distill_repair"]["model"], "gpt-6.3-astra")
+
+    def test_universal_absence_requires_independent_official_evidence(self):
+        discover = self.client.discover_state
+        first = dict(
+            discover.return_value,
+            official_urls=[],
+            suspected_absence=True,
+            notes=f"Checked chapter 9.73 at {URL}. Only officer orders apply.",
+        )
+        second = dict(
+            first, notes=f"Title 9 index at {REMEDY} lists no private recording rule."
+        )
+        blocked = dict(
+            first, notes="Chapter 9 search timed out before the official index loaded."
+        )
+        discover.side_effect = [first, blocked, first, first, first, second]
+        self.assertEqual(self.execute()["counts"], {"unusable_source": 1})
+        self.assertEqual(self.execute(rerun=True)["counts"], {"unusable_source": 1})
+        result = self.execute(rerun=True)["rows"][0]
+        self.assertEqual(result["status"], "confirmed_absence")
+        self.assertEqual(result["consulted_urls"], [URL, REMEDY])
+        self.assertEqual(result["evidence"], [first["notes"], second["notes"]])
+        self.client.distill_state.assert_not_called()
+
+    def test_track1_reuses_evidence_but_rejudges(self):
+        self.execute()
+        legacy = self.brief.model_dump(
+            exclude={
+                "columns": {"__all__": {"boundary_examples", "require_in_section"}}
+            }
+        )
+        legacy["columns"][0]["baseline_rule"] = "Earlier consent rule."
+        key = json.dumps(legacy)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE runs SET brief=?", (key,))
+            db.execute("UPDATE state_results SET brief=?", (key,))
+        self.client.reset_mock()
+        self.http.reset_mock()
+        row = self.execute(rerun=True)["rows"][0]
+        self.assertEqual(row["cache_status"], "reused_disk")
+        self.http.assert_not_called()
+        self.client.judge_state.assert_called_once()
+
     def test_repair(self):
         """spec: Schema-locked distillation and blind judge #1"""
         invalid = dict(self.row, columns=[])
         self.client.distill_state.side_effect = [invalid, self.row]
         self.assertEqual(self.execute()["counts"], {"found": 1})
+        self.assertEqual(
+            self.client.distill_state.call_args.kwargs["model"], "gpt-6.3-astra"
+        )
         feedback = self.client.distill_state.call_args.kwargs["feedback"]
         self.assertIn("Columns must match locked names exactly once", feedback)
         self.client.distill_state.side_effect = [invalid, invalid]
@@ -502,7 +608,9 @@ class Pipeline(unittest.TestCase):
             on_topic=False,
             issues=["Voyeurism governs visual observation, outside interception scope"],
         )
-        self.assertEqual(self.execute()["counts"], {"rejected_off_topic": 1})
+        result = self.execute()["rows"][0]
+        self.assertEqual(result["status"], "rejected_off_topic")
+        self.assertEqual(result["consulted_urls"], [URL, REMEDY])
         self.client.distill_state.assert_called_once()
 
     def test_second_judge_rejection_is_final(self):
@@ -932,7 +1040,6 @@ class Pipeline(unittest.TestCase):
             ("all_parties", "basic"),
             ("other", "strong"),
             ("mixed", "strong"),
-            ("not_in_section", "strong"),
             ("one_party", "basic"),
         ]:
             self.row["columns"][0]["value"] = consent
@@ -1114,7 +1221,16 @@ class Pipeline(unittest.TestCase):
     def test_legacy_four_table_migration_and_changed_brief(self):
         first = self.execute()["rows"][0]
         legacy = self.brief.model_dump_json(
-            exclude={"columns": {"__all__": {"core", "baseline_rule"}}}
+            exclude={
+                "columns": {
+                    "__all__": {
+                        "core",
+                        "baseline_rule",
+                        "boundary_examples",
+                        "require_in_section",
+                    }
+                }
+            }
         )
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("ALTER TABLE runs DROP COLUMN wall_elapsed_s")
@@ -1264,8 +1380,10 @@ class Pipeline(unittest.TestCase):
         result = self.execute(flagged_judge_effort="medium")["rows"][0]
         self.assertEqual(result["status"], "found")
         self.assertEqual(result["overview"], repaired["overview"])
-        for stage, initial in (("distill", runner.C.DEFAULT_DISTILL_MODEL),
-                               ("judge", runner.C.DEFAULT_JUDGE_MODEL)):
+        for stage, initial in (
+            ("distill", runner.C.DEFAULT_DISTILL_MODEL),
+            ("judge", runner.C.DEFAULT_JUDGE_MODEL),
+        ):
             self.assertEqual(result[stage + "_calls"], 2)
             self.assertEqual(result["models"][stage]["model"], initial)
             self.assertEqual(
@@ -1312,7 +1430,7 @@ class Pipeline(unittest.TestCase):
         self.execute(["WA", "NM"])
         html = self.output.with_suffix(".html").read_text()
         self.assertIn("RCW 9.73.030. <mark>" + QUOTE + "</mark> The fixture", html)
-        self.assertEqual(html.count("Full cleaned text"), 2)
+        self.assertEqual(html.count("Full captured text"), 2)
         self.assertIn("Captured ", html)
         for flag, path in [
             ("--db", self.db),

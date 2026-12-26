@@ -1,6 +1,8 @@
 """Build a portable reader from a survey export and its saved evidence."""
 
 import argparse
+import base64
+import hashlib
 import json
 import re
 import sqlite3
@@ -11,30 +13,6 @@ from pathlib import Path
 from .db import valid_capture
 from .sources import is_official_url, load_routes
 from .validate import normalize
-
-GRID = """
-AK .. .. .. .. .. .. .. .. .. .. ME
-.. .. .. .. .. .. .. .. .. VT NH ..
-WA ID MT ND MN WI .. MI .. NY MA RI
-OR NV WY SD IA IL IN OH PA NJ CT ..
-CA UT CO NE MO KY WV VA MD DE .. ..
-.. AZ NM KS AR TN NC SC .. .. .. ..
-HI .. .. OK LA MS AL GA .. .. .. ..
-.. .. .. TX .. .. .. .. FL .. .. ..
-"""
-
-
-def tiles():
-    for y, line in enumerate(GRID.strip().splitlines()):
-        for x, state in enumerate(line.split()):
-            if state != "..":
-                yield (
-                    f'<g data-state="{state}" tabindex="0" role="button" '
-                    f'transform="translate({x * 50 + 2} {y * 41 + 2})">'
-                    f"<title>{load_routes()[state].name}</title>"
-                    f'<rect width="46" height="37" rx="4"/>'
-                    f'<text x="23" y="24">{state}</text></g>'
-                )
 
 
 def quote_context(text, quote):
@@ -60,15 +38,42 @@ def quote_context(text, quote):
             if len(offsets) >= start + len(needle):
                 break
         start, end = offsets[start], offsets[start + len(needle) - 1] + 1
+    left, right = max(0, start - 280), min(len(text), end + 320)
+    while left and not text[left - 1].isspace():
+        left -= 1
+    while right < len(text) and not text[right].isspace():
+        right += 1
     return (
-        ("…" if start > 210 else "")
-        + escape(text[max(0, start - 210) : start])
+        ("…" if left else "")
+        + escape(text[left:start])
         + "<mark>"
         + escape(text[start:end])
         + "</mark>"
-        + escape(text[end : end + 210])
-        + ("…" if end + 210 < len(text) else "")
+        + escape(text[end:right])
+        + ("…" if right < len(text) else "")
     )
+
+
+def label(value):
+    return {
+        "confirmed_absence": "No state statute found",
+        "not_in_section": "Not stated in captured section",
+    }.get(value, value.replace("_", " ").capitalize())
+
+
+def rules(brief):
+    for col in brief.get("columns", []):
+        yield f"<h3>{escape(label(col['name']))}</h3>"
+        for field in ("question", "baseline_rule"):
+            if col.get(field):
+                yield f"<p>{escape(col[field])}</p>"
+        if col.get("require_in_section") and brief.get("universality") == "universal":
+            yield "<p>The captured sections must state this rule.</p>"
+        if col.get("boundary_examples"):
+            yield "<ul>"
+            for example in col["boundary_examples"]:
+                yield f"<li>{escape(example)}</li>"
+            yield "</ul>"
 
 
 def source(state, url):
@@ -77,14 +82,68 @@ def source(state, url):
     return f'<a target="_blank" rel="noopener noreferrer" href="{escape(url)}">{escape(url)}</a>'
 
 
+def history(row, bundle):
+    state = row["state"]
+    yield "<h3>Consulted &amp; Disregarded Sources / History</h3>"
+
+    def entries(item):
+        if isinstance(item, dict):
+            for value in item.values():
+                yield from entries(value)
+        elif isinstance(item, list):
+            for value in item:
+                yield from entries(value)
+        elif isinstance(item, str) and item.strip():
+            yield item
+
+    records = [
+        row.get(field)
+        for field in (
+            "exact_citation",
+            "consulted_sections",
+            "evidence",
+            "issues",
+            "reason",
+            "failures",
+            "consulted_urls",
+            "stale_url",
+            "operative_section_urls",
+            "start_of_act_url",
+        )
+    ]
+    records.extend(
+        snap.get(k) for snap in bundle for k in ("requested_url", "final_url")
+    )
+    seen = set()
+    items = dict.fromkeys(entries(records))
+    for item in items:
+        parts = re.split(r"(https?://[^\s<>\"']+)", item)
+        for i in range(1, len(parts), 2):
+            url = parts[i].rstrip(".,);")
+            link = source(state, url)
+            if link:
+                if url in seen and item == url:
+                    parts[i] = ""
+                else:
+                    seen.add(url)
+                    parts[i] = link + escape(parts[i][len(url) :])
+            else:
+                parts[i] = escape(parts[i])
+        parts[::2] = map(escape, parts[::2])
+        if any(parts):
+            yield "<p>" + "".join(parts) + "</p>"
+    if not items:
+        yield "<p>This export records no consultation details.</p>"
+
+
 def proof(row, columns, bundle):
     state = row["state"]
-    by_url = {s[k]: s for s in bundle for k in ("requested_url", "final_url")}
+    by_url = {s[k]: s for s in bundle for k in ("requested_url", "final_url") if k in s}
     yield f'<template id="proof-{state}">'
-    yield f'<p class="label">{escape(row["status"].replace("_", " "))}</p><h2>{load_routes()[state].name}</h2>'
+    yield f'<span class="badge" data-status="{escape(row["status"])}">{escape(label(row["status"]))}</span>'
     if row["status"] == "found":
+        yield f'<p class="answer">{escape(row.get("overview", ""))}</p>'
         yield f"<strong>{escape(row.get('exact_citation', ''))}</strong> · Edition {escape(row.get('code_edition', 'unknown'))}"
-        yield f"<p>{escape(row.get('overview', ''))}</p>"
         cells = {c["name"]: c for c in row["columns"]}
         for col in columns:
             cell = cells.get(col["name"])
@@ -93,7 +152,8 @@ def proof(row, columns, bundle):
             url = cell.get("source_url", "")
             text = by_url.get(url, {}).get("cleaned_text", "")
             context = quote_context(text, cell.get("verbatim_quote", ""))
-            yield f"<h3>{escape(col['name'].replace('_', ' ').title())} <span>{escape(cell['value'].replace('_', ' '))}</span></h3>"
+            yield f"<h3>{escape(label(col['name']))}</h3>"
+            yield f'<span class="badge">{escape(label(cell["value"]))}</span>'
             yield f"<p>{escape(cell.get('finding', ''))}</p>"
             if context:
                 yield f"<blockquote>{context}</blockquote>"
@@ -102,7 +162,9 @@ def proof(row, columns, bundle):
             yield "<h3>Operative snapshots</h3>"
         for snap in bundle:
             yield f"<p>Captured {escape(snap['captured_at_utc'])}<br>{source(state, snap['final_url'])}</p>"
-            yield f"<details><summary>Full cleaned text</summary><pre>{escape(snap['cleaned_text'])}</pre></details>"
+            yield f"<details><summary>Full captured text</summary><pre>{escape(snap['cleaned_text'])}</pre></details>"
+    else:
+        yield from history(row, bundle)
     yield "</template>"
 
 
@@ -119,7 +181,7 @@ def comparison_rows(summary):
 
 
 _PATH_OR_URL = re.compile(
-    r"""(?P<web>https?://[^\s<>"']+)|(?:file://|/(?:Users|home)/)"""
+    r"""(?P<web>https?://[^\s<>"']+)|(?:file://|/(?:Users|home|tmp|private|var/folders)/)"""
     # Permit spaces within directories and filenames without consuming trailing prose.
     r"""(?:(?:[^/\s<>"':.]+ +)*[^/\s<>"':]*/)*"""
     r"""(?:(?:[^/\s<>"':.]+ +)+[^/\s<>"':.]+\.[a-z][a-z0-9]*\b|[^/\s<>"']*)""",
@@ -133,7 +195,7 @@ def _portable(value):
         return _PATH_OR_URL.sub(lambda m: m["web"] or "[local path]", value)
     if isinstance(value, dict):
         return {_portable(k): _portable(v) for k, v in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [_portable(v) for v in value]
     return value
 
@@ -156,6 +218,11 @@ def render_html(summary, *, bundles=None, compare=None):
                 *(c.get("finding", "") for c in row.get("columns", [])),
             ]
         )
+        rows[state]["findings"] = {
+            c["name"]: c.get("finding", "")
+            for c in row.get("columns", [])
+            if c["value"] == "not_in_section"
+        }
         proofs.extend(proof(row, columns, bundles.get(state, [])))
     data = {
         "names": {k: v.name for k, v in load_routes().items()},
@@ -171,14 +238,26 @@ def render_html(summary, *, bundles=None, compare=None):
         "scope": escape(brief.get("conduct_scope", "")),
         "prompt": escape(brief.get("prompt", "")),
         "count": f"{sum(r['status'] == 'found' for r in rows.values())} / {len(rows)}",
-        "tiles": "".join(tiles()),
+        "rules": "\n".join(rules(brief)),
+        "exclusions": "<p>Exclusions · "
+        + escape(", ".join(brief["exclusions"]))
+        + "</p>"
+        if brief.get("exclusions")
+        else "",
         "proofs": "\n".join(proofs),
         "data": json.dumps(data, sort_keys=True, ensure_ascii=False).replace(
             "<", r"\u003c"
         ),
     }
     template = Path(__file__).with_name("reader.html").read_text(encoding="utf-8")
-    return re.sub(r"@@(\w+)@@", lambda m: fields[m[1]], template)
+    html = re.sub(r"@@(\w+)@@", lambda m: fields[m[1]], template)
+    # HTML parsing normalizes line endings before Chrome checks script hashes.
+    html = html.replace("\r\n", "\n").replace("\r", "\n")
+    hashes = []
+    for script in re.findall(r"<script\b[^>]*>(.*?)</script>", html, re.DOTALL):
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        hashes.append(f"'sha256-{digest}'")
+    return html.replace("%%SCRIPT_HASHES%%", " ".join(hashes), 1)
 
 
 def load_bundles(summary, db_path=None, snapshots_dir=None):
@@ -191,10 +270,10 @@ def load_bundles(summary, db_path=None, snapshots_dir=None):
     with connection as db:
         for row in summary["rows"]:
             state = row["state"]
-            if state not in load_routes() or row["status"] != "found":
+            if state not in load_routes():
                 continue
             ids = row.get("snapshot_ids", [])
-            if not ids and db_path:
+            if not ids and db_path and row["status"] == "found":
                 for run, result in db.execute(
                     "SELECT run,result FROM state_results WHERE state=? AND status='found'",
                     (state,),

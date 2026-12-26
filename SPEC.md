@@ -42,11 +42,11 @@ Schema-locked Codex CLI calls distill uniform structured rows strictly from save
 
 ### Scope and evidence
 
-Each column can set `core` (default false) and `baseline_rule` (default null). Wiretapping marks consent, criminal penalty and civil remedy as core. Consent describes ordinary private recording by a participant. Officer-directed exceptions and offense grading do not set the consent label.
+Each column can set `core` (default false), `baseline_rule` (default null), `boundary_examples` (default empty) and `require_in_section` (default false). Wiretapping marks consent, criminal penalty and civil remedy as core. Consent describes ordinary private recording by a participant. Officer-directed exceptions and offense grading do not set the consent label.
 
 Preserve HTML block boundaries and use registry encoding before response charset. Treat ISO-8859-1 as Windows-1252. Slice large documents at section headings, merging neighboring windows under the text cap. Keep window matches and misses in memory. A missing expected section alone does not trigger automatic browser escalation. Retry a destroyed browser execution context once after DOM load. An approved gated visit uses saved citation hints and one entry attempt without discovery. Never automate a challenge.
 
-Validate every distinct cited section and both endpoints of ranges against the official bundle. Reject prose admitting omitted operative text and cited targets that windowing missed unless another capture covers them. Allow one initial extraction repair before search. Never infer an absent statute from missing evidence.
+Validate every distinct cited section and both endpoints of ranges against the official bundle. Reject prose admitting omitted operative text and cited targets that windowing missed unless another capture covers them. For universal surveys, a missing required rule triggers the single companion search first. If it adds text, the flagged model extracts again. Otherwise validation fails. Other validation errors or skipped search allow one flagged repair. Never infer absence from missing evidence. Require two clean official searches with no candidate URLs and documented findings. Universal surveys require distinct accounts of the official chapters or indexes checked and why they do not apply.
 
 ### Completeness and review
 

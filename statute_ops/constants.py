@@ -37,7 +37,7 @@ FETCH_BARRIER_ENUM = frozenset(
     {"none", "js-required", "bot-block", "lexis-captcha", "unreachable"}
 )
 
-DEFAULT_JUDGE_MODEL = os.getenv("STATUTE_OPS_JUDGE_MODEL", "gpt-6-luna")
+DEFAULT_JUDGE_MODEL = os.getenv("STATUTE_OPS_JUDGE_MODEL", "gpt-6.3-astra")
 DEFAULT_FLAGGED_JUDGE_MODEL = os.getenv(
     "STATUTE_OPS_FLAGGED_JUDGE_MODEL", "gpt-6.3-astra"
 )

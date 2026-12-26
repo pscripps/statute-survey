@@ -143,6 +143,26 @@ class SurveyDB:
     def finished(self, state):
         return state in self.finished_states
 
+    def track1_key(self, state, legacy_key):
+        # Match only the input scope and column schema for evidence reuse.
+        # Approved answers still require the exact current brief.
+        with self.lock:
+            for (key,) in self.conn.execute(
+                "SELECT brief FROM state_results WHERE state=? ORDER BY run DESC",
+                (state,),
+            ):
+                saved = json.loads(key)
+                if any(
+                    "boundary_examples" in col or "require_in_section" in col
+                    for col in saved["columns"]
+                ):
+                    continue
+                for col in saved["columns"]:
+                    col.pop("core", None)
+                    col.pop("baseline_rule", None)
+                if saved == json.loads(legacy_key):
+                    return key
+
     def prior_bundle(self, state, legacy_key):
         if state in self.verified:
             return self.verified[state]

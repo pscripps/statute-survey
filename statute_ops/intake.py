@@ -42,10 +42,14 @@ class ColumnSpec(Locked):
     allow_other: bool = False
     core: bool = False
     baseline_rule: Text | None = None
+    boundary_examples: tuple[Text, ...] = ()
+    require_in_section: bool = False
 
     @property
     def buckets(self):
         extra = ("other", "not_in_section") if self.allow_other else ()
+        if self.require_in_section:
+            extra = (*extra, "not_in_section")
         return list(dict.fromkeys((*self.allowed_values, *extra)))
 
 

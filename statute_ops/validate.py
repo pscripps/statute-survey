@@ -147,6 +147,13 @@ def validate_row(row, brief, route, snapshots):
     for col in row["columns"]:
         name, value, url = col["name"], col["value"], col["source_url"]
         spec = specs.get(name)
+        if (
+            spec
+            and spec.require_in_section
+            and brief.universality == "universal"
+            and value == "not_in_section"
+        ):
+            errors.append(f"{name}: required core rule missing from captured section")
         if spec and value not in spec.buckets:
             errors.append(f"{name}: invalid value {value}")
         if not is_official_url(route.state, url) or url not in texts:

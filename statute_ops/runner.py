@@ -32,7 +32,7 @@ from .snapshot import (
     section_patterns,
 )
 from .sources import is_gated_portal, is_official_url, load_routes
-from .validate import citation_tokens, uncovered_sections, validate_row
+from .validate import citation_tokens, normalize, uncovered_sections, validate_row
 
 
 def wiretapping():
@@ -76,10 +76,21 @@ def wiretapping():
                 "allowed_values": v,
                 "allow_other": True,
                 "core": n in {"consent", "criminal_penalty", "civil_remedy"},
+                "require_in_section": n == "consent",
+                "boundary_examples": (
+                    "General all-party consent rule with narrow emergency, threat, or harassment carve-outs (e.g., WA RCW 9.73.030) -> all_parties (put carve-outs in exceptions).",
+                    "One-party consent for telephone/electronic calls but all-party notice for in-person conversations (e.g., OR ORS 165.540) -> mixed.",
+                    "One-party criminal eavesdropping rule alongside a separate all-party civil telephone-recording rule (e.g., CT §§ 53a-189 and 52-570d) -> mixed.",
+                    "Statute prohibits eavesdropping on private discourse 'of others' without all-party consent and does not state in the statutory text whether a participant qualifies (e.g., MI MCL 750.539c) -> other (state the statutory ambiguity plainly without citing case law).",
+                )
+                if n == "consent"
+                else (),
                 "baseline_rule": (
                     "Classify ordinary private recording by a participant. Exclude officer-directed "
-                    "exceptions and offense grading. Use mixed only when ordinary consent requirements differ "
-                    "by communication or circumstances."
+                    "exceptions, offense grading, and narrow carve-outs (such as emergency, threat, or "
+                    "harassing-call exceptions, which belong in exceptions rather than mixed). Use mixed "
+                    "only when the ordinary baseline consent rule itself splits by communication medium "
+                    "(e.g., telephone vs. in-person) or by separate criminal vs. civil liability regimes."
                     if n == "consent"
                     else None
                 ),
@@ -128,6 +139,35 @@ def state_deadline(threaded=False):
         signal.signal(signal.SIGALRM, old)
 
 
+def official_links(state, note):
+    for raw in re.findall(r"https?://[^\s<>\"']+", note):
+        url = raw.rstrip(".,);")
+        if is_official_url(state, url):
+            yield url
+
+
+def documented_absence(state, note, prior):
+    """A second search must document its own official coverage, never a barrier."""
+    text = normalize(note).casefold()
+    if text in {normalize(n).casefold() for n in prior}:
+        return False
+    if re.search(
+        r"\b(?:blocked|captcha|unreachable|timeout|timed out|access denied|403|failed to load)\b",
+        text,
+    ):
+        return False
+    # Require a named statutory source or an official link as well as an explanation.
+    reference = re.search(
+        r"\b(?:chapters?|titles?|index(?:es)?|code|ch|sections?)\b|§", text
+    )
+    explanation = re.search(
+        r"\b(?:no|none|not|only|limited|solely|exclusively|outside|excludes?|"
+        r"omits?|lacks?|unrelated|inapplicable|disregarded|rather than|without)\b",
+        text,
+    )
+    return bool(explanation and (reference or any(official_links(state, note))))
+
+
 class StateWork:
     def __init__(
         self,
@@ -157,7 +197,16 @@ class StateWork:
         self.baseline = judge_model, C.DEFAULT_JUDGE_EFFORT
         self.flagged = flagged_judge_model, flagged_judge_effort
         self.legacy_key = brief.model_dump_json(
-            exclude={"columns": {"__all__": {"core", "baseline_rule"}}}
+            exclude={
+                "columns": {
+                    "__all__": {
+                        "core",
+                        "baseline_rule",
+                        "boundary_examples",
+                        "require_in_section",
+                    }
+                }
+            }
         )
         self.discovery_urls = []
         self.attempted = set()
@@ -281,14 +330,26 @@ class StateWork:
                     + ", ".join(failures)
                 )
             elif (
-                self.brief.universality == "patchwork"
-                and not discovery["official_urls"]
+                not discovery["official_urls"]
                 and discovery["suspected_absence"]
                 and discovery["notes"].strip()
             ):
-                absence_notes.append(discovery["notes"])
+                note = discovery["notes"].strip()
+                if self.brief.universality == "patchwork" or documented_absence(
+                    self.state, note, absence_notes
+                ):
+                    absence_notes.append(note)
                 if len(absence_notes) == 2:
-                    return "confirmed_absence", {"evidence": absence_notes}
+                    return "confirmed_absence", {
+                        "evidence": absence_notes,
+                        "consulted_urls": list(
+                            dict.fromkeys(
+                                url
+                                for n in absence_notes
+                                for url in official_links(self.state, n)
+                            )
+                        ),
+                    }
                 feedback = "Independently check another official index or statutory title before confirming absence."
             else:
                 feedback = "No usable official URLs returned. Search the supplied registry domains."
@@ -306,6 +367,12 @@ class StateWork:
             if self.rerun or self.refresh
             else []
         )
+        if not old and (self.rerun or self.refresh):
+            # Track 1 saved core and baseline_rule, before calibration examples.
+            key = self.db.track1_key(self.state, self.legacy_key)
+            if key:
+                self.legacy_key = key
+                old = self.db.prior_bundle(self.state, key)
         self.prior = old
         if old:
             if self.refresh:
@@ -427,15 +494,23 @@ class StateWork:
         }:
             self.start_url = self.usable[0]["final_url"]
         row, errors = self.distill()
-        if errors:
-            row, errors = self.distill(errors)
+        search_first = not self.skip_completeness and any(
+            "required core rule missing from captured section" in error
+            for error in errors
+        )
+        expanded = search_first and self.check(row)
+        if errors and (not search_first or expanded):
+            row, errors = self.distill(
+                errors, model=self.flagged[0], effort=self.flagged[1], repair=True
+            )
         if errors:
             return "failed_validation", {"issues": errors}
-        expanded = not self.skip_completeness and self.check(row)
-        if expanded:
-            row, errors = self.distill()
-            if errors:
-                return "failed_validation", {"issues": errors}
+        if not search_first and not self.skip_completeness:
+            expanded = self.check(row)
+            if expanded:
+                row, errors = self.distill()
+                if errors:
+                    return "failed_validation", {"issues": errors}
         core = {c.name for c in self.brief.columns if c.core}
         flagged = expanded or any(
             c["name"] in core and c["value"] in {"not_in_section", "other", "mixed"}
@@ -462,7 +537,13 @@ class StateWork:
             )
         self.db.attempt(self.state, "judgment", judgment)
         if judgment["verdict"] == "reject_off_topic" or not judgment["on_topic"]:
-            return "rejected_off_topic", {"issues": judgment["issues"]}
+            return "rejected_off_topic", {
+                "issues": judgment["issues"],
+                "consulted_sections": [row["exact_citation"]],
+                "consulted_urls": list(
+                    dict.fromkeys(s["final_url"] for s in self.usable)
+                ),
+            }
         checks = ("citations_verified", "quotes_support_claims", "overview_faithful")
         if judgment["verdict"] == "approve" and all(judgment[k] for k in checks):
             return "found", row
@@ -582,6 +663,11 @@ def run_pipeline(
                     retry = "transient_retryable"
                 elif status not in {"found", "confirmed_absence"}:
                     retry = "correlated_structural"
+                if status != "found" and work.usable:
+                    result.setdefault(
+                        "consulted_urls",
+                        list(dict.fromkeys(snap["final_url"] for snap in work.usable)),
+                    )
                 work.meta.update(
                     elapsed_s=round(elapsed, 1),
                     retry_class=retry,

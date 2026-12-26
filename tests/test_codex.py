@@ -80,7 +80,10 @@ class CodexCalls(unittest.TestCase):
                 {"shell_tool", "unified_exec", "apps", "plugins"} <= disabled
             )
             self.assertNotIn("OPENAI_API_KEY", kw["env"])
-            self.assertEqual(cmd[cmd.index("-m") + 1], "gpt-6-luna")
+            self.assertEqual(
+                cmd[cmd.index("-m") + 1],
+                "gpt-6.3-astra" if len(calls) == 2 else "gpt-6-luna",
+            )
             self.assertIn('model_reasoning_effort="low"', cmd)
             self.assertEqual(cmd[cmd.index("-s") + 1], "read-only")
             self.assertTrue(
@@ -189,4 +192,11 @@ class CodexCalls(unittest.TestCase):
             'not_in_section or not_addressed, leave verbatim_quote as an empty string ""',
             instruction,
         )
+        self.assertIn("require_in_section", instruction)
+        self.assertIn("Never fabricate a bucket", instruction)
         self.assertEqual(call.call_args.args[-2:], ("gpt-6.3-astra", "medium"))
+        with patch.object(client, "_call") as judge:
+            client.judge_state("AK", wiretapping(), {}, [])
+        for prompt in (instruction, judge.call_args.args[0]):
+            self.assertIn("baseline_rule", prompt)
+            self.assertIn("boundary_examples", prompt)
