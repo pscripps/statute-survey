@@ -141,15 +141,27 @@ class Reader(unittest.TestCase):
         self.assertIn("Outside private recording.", html)
         anchor = doc.find(id="proof-NM").find("a")
         self.assertEqual(anchor["href"], url)
-        self.assertEqual(anchor.string, url)
+        self.assertNotIn("https://", str(anchor.contents[0].string))
+        self.assertIn("cite", anchor["class"])
         self.assertEqual(anchor["target"], "_blank")
         self.assertEqual(anchor["rel"], ["noopener", "noreferrer"])
-        badge = doc.find(id="proof-WA").find("h3").find_next_sibling("span")
-        self.assertEqual(badge.string, "Not stated in captured section")
-        self.assertEqual(
-            badge.find_next_sibling("p").string,
-            "The captured rule covers remedies only.",
+        self.assertFalse(doc.select(".badge"))
+        finding = doc.find(id="proof-WA").select_one(".requirements li span")
+        self.assertIn("The captured rule covers remedies only.", str(finding))
+        self.assertNotIn("Not stated in captured section", str(finding))
+
+    def test_repeated_rule_keeps_section_and_qualification(self):
+        row = self.summary["rows"][0]
+        rule = "generally requires all parties’ consent to record a private call."
+        row["overview"] = "Washington " + rule
+        row["columns"][0]["finding"] = "Section 9.73.030 " + rule + " Exceptions apply."
+        html = render_html(self.summary)
+        self.assertIn(
+            "Section 9.73.030 generally requires all parties’ consent. Exceptions apply.",
+            html,
         )
+        row["columns"][0]["finding"] = "All parties"
+        self.assertIn("All parties generally must consent.", render_html(self.summary))
 
     def test_context_expands_to_complete_words(self):
         context = quote_context("before " * 100 + "RULE" + " afterwards" * 100, "RULE")
@@ -167,7 +179,12 @@ class Reader(unittest.TestCase):
         self.assertNotIn("@import", html)
         self.assertNotIn(str(self.root), html)
         self.assertNotIn("/" + "Users" + "/", html)
-        for word in ("un" + "verified", "un" + "checked"):
+        for word in (
+            "un" + "verified",
+            "un" + "checked",
+            "open_" + "question",
+            "settled_" + "status",
+        ):
             self.assertNotIn(word, html.lower())
         csp = doc.select_one('meta[http-equiv="Content-Security-Policy"]')["content"]
         expected = [
@@ -186,22 +203,26 @@ class Reader(unittest.TestCase):
         ):
             self.assertIn(directive + " 'none'", csp)
         self.assertIn("style-src 'unsafe-inline'", csp)
-        self.assertEqual(len(doc.select("#map .tile svg path")), 50)
+        self.assertNotIn("locked classification rules", html.lower())
+        self.assertNotIn("mask" + "-image", html)
+        self.assertFalse(doc.select("main > section, main table, #queue, #matrix"))
+        self.assertTrue(doc.select_one(".workspace > .browse + #profile"))
+        self.assertTrue(doc.select_one("#about #file"))
+        self.assertTrue(
+            doc.find(id="proof-WA").select_one(".topics details .topicBody mark")
+        )
         self.assertIsNotNone(doc.select_one("[data-hk-theme-toggle]"))
         self.assertIn(
             "</script>",
             json.loads(doc.select_one("#payload").string)["rows"]["WA"]["search"],
         )
-        self.assertEqual(
-            {g["data-state"] for g in doc.select("svg g")}, set(load_routes())
-        )
         self.assertIn(
             "Before. <mark>“Private”\n  calls</mark> require consent. After.", html
         )
         self.assertIn("2026-11-29", html)
-        self.assertIsNotNone(doc.find(id="proof-WA").find("details").find("pre"))
-        self.assertFalse(doc.find(id="proof-NM").find_all(["mark", "a"]))
-        self.assertIn("Gated / Pending Queue", html)
+        self.assertIsNotNone(doc.find(id="proof-WA").select_one("details pre"))
+        self.assertFalse(doc.find(id="proof-NM").find_all("mark"))
+        self.assertNotIn("Gated / Pending Queue", html)
 
     def build_comparison(self):
         other = json.loads(json.dumps(self.summary))
@@ -241,44 +262,111 @@ class Reader(unittest.TestCase):
         self.assertIsNotNone(doc.select_one('input[type=file][accept=".json"]'))
 
     @unittest.skipUnless(os.getenv("STATUTE_TEST_CHROME"), "Requires installed Chrome")
-    def test_offline_comparison_and_queue(self):
+    def test_offline_atlas(self):
         from playwright.sync_api import sync_playwright
 
+        self.summary["brief"]["columns"].append(
+            {"name": "criminal_penalty", "allowed_values": ["misdemeanor"]}
+        )
+        self.summary["rows"][0]["columns"].append(
+            {
+                "name": "criminal_penalty",
+                "value": "misdemeanor",
+                "finding": "A violation is a misdemeanor.",
+            }
+        )
         output, original = self.build_comparison()
+        other = json.loads((self.root / "refresh.json").read_text())
+        output.write_text(
+            render_html(self.summary, bundles=self.bundles, compare=other)
+        )
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome")
             page = browser.new_page(offline=True)
-            page.set_default_timeout(3000)
+            page.set_default_timeout(4000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("requestfailed", lambda request: errors.append(request.url))
+            page.on(
+                "request",
+                lambda request: (
+                    errors.append(request.url)
+                    if not request.url.startswith("file:")
+                    else None
+                ),
+            )
             page.on(
                 "console",
-                lambda message: (
-                    errors.append(message.text) if message.type == "error" else None
-                ),
+                lambda m: errors.append(m.text) if m.type == "error" else None,
             )
             page.goto(output.as_uri())
             self.assertEqual(errors, [])
+            tiles = page.locator("#map > button.tile[type=button]")
+            self.assertEqual(set(tiles.all_text_contents()), set(load_routes()))
+            self.assertEqual(tiles.count(), 50)
+            self.assertEqual(tiles.locator("*").count(), 0)
+            self.assertTrue(
+                tiles.evaluate_all("bs=>bs.every(b=>b.dataset.code===b.textContent)")
+            )
+            self.assertEqual(page.locator("svg.shape").count(), 1)
+            self.assertEqual(
+                page.locator("#profile .pair > h2 + svg.shape path").count(), 1
+            )
+            self.assertEqual(page.inner_text("#profile h2"), "Washington")
+            self.assertEqual(
+                page.locator(
+                    "#profile .requirements > li.requirement > span > strong"
+                ).all_text_contents(),
+                ["Consent:", "Criminal penalty:"],
+            )
+            self.assertIn("</script>", page.inner_text("#profile .answer"))
+            page.hover('.tile[data-code="WA"]')
+            self.assertIn("All parties", page.inner_text("#tip"))
+            page.click("#legend button:has-text('All parties')")
+            self.assertEqual(page.locator("#map .quiet").count(), 49)
+            page.select_option("#column", "criminal_penalty")
+            self.assertIn("Misdemeanor", page.inner_text("#legend"))
+            self.assertFalse(page.locator("#map .quiet").count())
+            page.click("#listButton")
+            self.assertEqual(
+                page.locator("#rows .stateRow .legendText .key").count(), 50
+            )
+            page.fill("#query", "wash")
+            page.wait_for_selector("#rows button:only-child")
+            page.click("#rows button")
+            page.click("#mapButton")
+            page.click("#profile summary:text-is('Statutory excerpts')")
+            self.assertEqual(
+                page.inner_text("#profile .topicBody mark"), "“Private” calls"
+            )
+            page.click("#profile summary:text-is('Full captured statute text')")
+            self.assertIn("After.", page.inner_text("#profile pre"))
+            self.assertNotIn("https://", page.inner_text("#profile"))
+            self.assertIn("RCW 9.73.030", page.inner_text("#profile .citation a.cite"))
+            self.assertEqual(
+                page.locator('#profile .citation a.cite use[href="#external"]').count(),
+                1,
+            )
+            page.click("#startCompare")
+            page.wait_for_selector("#comparison[open]")
+            page.select_option("#right", "NM")
+            answers = page.locator(
+                "#comparisonBody .comparisonRow:first-child .split .answer"
+            )
+            self.assertEqual(answers.count(), 2)
+            self.assertLess(
+                answers.first.bounding_box()["x"], answers.last.bounding_box()["x"]
+            )
+            self.assertIn("interactive browser", answers.last.inner_text())
+            self.assertIn("All parties must agree.", page.inner_text("#comparisonBody"))
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#comparison", state="hidden")
             page.click("[data-hk-theme-toggle]")
             self.assertEqual(
                 page.locator("html").get_attribute("data-hk-theme"), "light"
             )
-            page.click('[data-code="NM"].tile')
-            self.assertIn(
-                "Consulted & Disregarded Sources / History", page.inner_text("#profile")
-            )
-            page.fill("#query", "wash")
-            page.click("#rows button")
-            self.assertIn("All parties must agree.", page.inner_text("#profile"))
-            page.click("#mapButton")
-            page.set_viewport_size({"width": 390, "height": 844})
-            page.click('[data-code="WA"].tile')
-            page.wait_for_selector("#sheet[open] #profile")
-            page.keyboard.press("Escape")
-            page.wait_for_selector("#sheet", state="hidden")
-            self.assertEqual(page.locator("#queue button").count(), 1)
-            self.assertIn("New Mexico", page.locator("#queue").inner_text())
-            changes = page.locator("#changes tbody").inner_text()
+            page.click('[data-hk-open="about"]')
+            changes = page.inner_text("#about #changes")
             for change in (
                 "all parties → one party",
                 "RCW 9.73.030 → RCW 9.73.060",
@@ -287,6 +375,19 @@ class Reader(unittest.TestCase):
                 self.assertIn(change, changes)
             page.set_input_files("#file", original)
             page.wait_for_selector("#changes", state="hidden")
-            self.assertIn("0 changed states", page.locator("#message").inner_text())
+            self.assertIn("0 changed states", page.inner_text("#message"))
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#about", state="hidden")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_selector("#sheet[open] #profile")
+            self.assertEqual(page.inner_text("#sheet h2"), "Washington")
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#sheet", state="hidden")
+            page.click('[data-code="NM"].tile')
+            page.wait_for_selector("#sheet[open] #profile")
+            self.assertIn("Official sources checked", page.inner_text("#sheetBody"))
+            self.assertEqual(page.locator("svg.shape").count(), 1)
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#sheet", state="hidden")
             self.assertEqual(errors, [])
             browser.close()

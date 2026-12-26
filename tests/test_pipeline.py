@@ -1430,7 +1430,7 @@ class Pipeline(unittest.TestCase):
         self.execute(["WA", "NM"])
         html = self.output.with_suffix(".html").read_text()
         self.assertIn("RCW 9.73.030. <mark>" + QUOTE + "</mark> The fixture", html)
-        self.assertEqual(html.count("Full captured text"), 2)
+        self.assertEqual(html.count("Full captured statute text"), 2)
         self.assertIn("Captured ", html)
         for flag, path in [
             ("--db", self.db),

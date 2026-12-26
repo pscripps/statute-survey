@@ -9,6 +9,7 @@ import sqlite3
 from contextlib import closing, nullcontext
 from html import escape
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .db import valid_capture
 from .sources import is_official_url, load_routes
@@ -25,7 +26,7 @@ def quote_context(text, quote):
     if start < 0:
         start = normalize(text).lower().find(needle)
         if start < 0:
-            return escape(quote)
+            return ""
         offsets = []
         for match in re.finditer(r"\S+", text):
             positions = [i for i in range(*match.span()) if text[i] != "\u200b"]
@@ -76,20 +77,76 @@ def rules(brief):
             yield "</ul>"
 
 
-def source(state, url):
+_WEB = re.compile(r"""https?://[^\s<>"']+""", re.IGNORECASE)
+
+
+def source_label(url, title="", text=""):
+    """Prefer a publisher's section identifier over generic site titles or file IDs."""
+    parts = urlsplit(url)
+    params = parse_qs(parts.query)
+    if parts.hostname == "app.leg.wa.gov" and params.get("cite"):
+        return "RCW " + params["cite"][0]
+    if params.get("sectionNum"):
+        return "§ " + params["sectionNum"][0].rstrip(".")
+    if parts.fragment.startswith(("sec_", "section-")):
+        return "§ " + parts.fragment[4 if parts.fragment.startswith("sec_") else 8 :]
+    if params.get("secStart"):
+        return "§ " + params["secStart"][0]
+    if match := re.search(r"/Sections/0*([\d.]+)\.html", params.get("URL", [""])[0]):
+        return "§ " + match[1]
+    if match := re.search(r"/C(\d+-\w+)-S(\d+)_", parts.path):
+        return f"§ {match[1]}-{match[2]}"
+    if match := re.search(r"/HRS_0*(\d+)-0*(\d+)(?:_0*(\d+))?\.", parts.path):
+        return f"HRS § {match[1]}-{match[2]}" + ("." + match[3] if match[3] else "")
+    if match := re.match(r"CHAPTER ([\d.-]+)\s", text):
+        return "Chapter " + match[1]
+    if match := re.search(r"\bRS (\d+:\d+)\b", text[:90]):
+        return "R.S. " + match[1]
+    if match := re.match(r"(\d[\w.:-]*[.:-]\d+)[.\s]", text):
+        return "§ " + match[1]
+    title = " ".join(title.split()).rstrip(":")
+    if match := re.match(r"((?:Section )?\d[\w.:-]*[.:-]\d+)[.\s]", title):
+        return match[1]
+    if (
+        title
+        and not _WEB.search(title)
+        and len(title) <= 80
+        and re.search(r"\d", title)
+    ):
+        return title
+    if parts.fragment:
+        return unquote(parts.fragment).replace("section-", "§ ")
+    for param in ("section", "statute", "cite", "Section", "s"):
+        if params.get(param):
+            return "§ " + params[param][0]
+    leaf = unquote(parts.path.rstrip("/").split("/")[-1])
+    if any(ch.isdigit() for ch in leaf) and len(leaf) <= 55:
+        return re.sub(r"\.(?:pdf|html?)$", "", leaf, flags=re.IGNORECASE).replace(
+            "_", " "
+        )
+    return parts.hostname or "Official source"
+
+
+def source(state, url, title=""):
     if not is_official_url(state, url):
         return ""
-    return f'<a target="_blank" rel="noopener noreferrer" href="{escape(url)}">{escape(url)}</a>'
+    if not title or _WEB.search(title):
+        title = source_label(url)
+    first, space, last = title.strip().rpartition(" ")
+    return (
+        f'<a class="cite" target="_blank" rel="noopener noreferrer" href="{escape(url)}">'
+        f'{escape(first)}{space}<span class="linkEnd">{escape(last)}'
+        '<svg class="icon small" aria-hidden="true"><use href="#external"/></svg></span>'
+        '<span class="sr"> (new tab)</span></a>'
+    )
 
 
 def history(row, bundle):
     state = row["state"]
-    yield "<h3>Consulted &amp; Disregarded Sources / History</h3>"
 
     def entries(item):
         if isinstance(item, dict):
-            for value in item.values():
-                yield from entries(value)
+            yield from entries(list(item.values()))
         elif isinstance(item, list):
             for value in item:
                 yield from entries(value)
@@ -111,61 +168,170 @@ def history(row, bundle):
             "start_of_act_url",
         )
     ]
-    records.extend(
-        snap.get(k) for snap in bundle for k in ("requested_url", "final_url")
-    )
+    records.extend(snap.get("final_url") for snap in bundle)
     seen = set()
-    items = dict.fromkeys(entries(records))
-    for item in items:
-        parts = re.split(r"(https?://[^\s<>\"']+)", item)
-        for i in range(1, len(parts), 2):
-            url = parts[i].rstrip(".,);")
-            link = source(state, url)
-            if link:
-                if url in seen and item == url:
-                    parts[i] = ""
-                else:
-                    seen.add(url)
-                    parts[i] = link + escape(parts[i][len(url) :])
-            else:
-                parts[i] = escape(parts[i])
-        parts[::2] = map(escape, parts[::2])
-        if any(parts):
-            yield "<p>" + "".join(parts) + "</p>"
-    if not items:
-        yield "<p>This export records no consultation details.</p>"
+    for item in dict.fromkeys(entries(records)):
+        if item in seen or item == "Interactive publisher route":
+            continue
+        parts = []
+        end = 0
+        for match in _WEB.finditer(item):
+            url = match[0].rstrip(".,);:")
+            parts.append(escape(item[end : match.start()]))
+            parts.append(source(state, url) or "Source outside the official registry")
+            seen.add(url)
+            end = match.start() + len(url)
+        parts.append(escape(item[end:]))
+        yield "<p>" + "".join(parts) + "</p>"
+    if not seen:
+        yield (
+            "<p>Official portal · "
+            + source(state, load_routes()[state].entry_url)
+            + "</p>"
+        )
+
+
+def topic(key, title, body):
+    return (
+        f'<details data-topic="{key}"><summary>{escape(title)}</summary>'
+        f'<div class="topicBody">{body}</div></details>'
+    )
+
+
+def finding(cell, heading, overview):
+    text = cell.get("finding", "").strip()
+    text = re.sub(rf"^{re.escape(heading)}\s*:\s*", "", text, flags=re.IGNORECASE)
+    value = cell.get("value", "")
+    # Retain the section and consent standard when the overview already
+    # spells out the same conduct. Leave any further qualifications intact.
+    rule = re.match(
+        r"(Section [\d.]+) ((?:generally )?requires [^.]+? consent) (to [^.]+\.)(?= |$)",
+        text,
+    )
+    if rule and cell.get("name") == "consent" and f"{rule[2]} {rule[3]}" in overview:
+        return f"{rule[1]} {rule[2]}." + text[rule.end() :]
+    if text and text.lower().rstrip(".") not in {
+        overview.lower().rstrip("."),
+        heading.lower(),
+        value,
+        value.replace("_", " "),
+        "not in section",
+        "not stated in captured section",
+    }:
+        return text
+    if cell.get("name") == "consent" and value in {"one_party", "all_parties"}:
+        return {
+            "one_party": "One party’s consent generally suffices.",
+            "all_parties": "All parties generally must consent.",
+        }[value]
+    if value == "not_in_section":
+        return "The captured text does not address this question."
+    if not value or value == "other":
+        return "The survey gives no further detail."
+    return f"The survey classifies this as {value.replace('_', ' ')}."
 
 
 def proof(row, columns, bundle):
     state = row["state"]
-    by_url = {s[k]: s for s in bundle for k in ("requested_url", "final_url") if k in s}
+    status = row["status"]
     yield f'<template id="proof-{state}">'
-    yield f'<span class="badge" data-status="{escape(row["status"])}">{escape(label(row["status"]))}</span>'
-    if row["status"] == "found":
+    links = []
+    topics = []
+    if status == "found":
         yield f'<p class="answer">{escape(row.get("overview", ""))}</p>'
-        yield f"<strong>{escape(row.get('exact_citation', ''))}</strong> · Edition {escape(row.get('code_edition', 'unknown'))}"
         cells = {c["name"]: c for c in row["columns"]}
-        for col in columns:
-            cell = cells.get(col["name"])
-            if not cell:
-                continue
-            url = cell.get("source_url", "")
-            text = by_url.get(url, {}).get("cleaned_text", "")
-            context = quote_context(text, cell.get("verbatim_quote", ""))
-            yield f"<h3>{escape(label(col['name']))}</h3>"
-            yield f'<span class="badge">{escape(label(cell["value"]))}</span>'
-            yield f"<p>{escape(cell.get('finding', ''))}</p>"
-            if context:
-                yield f"<blockquote>{context}</blockquote>"
-            yield source(state, url)
-        if bundle:
-            yield "<h3>Operative snapshots</h3>"
+        operative = row.get("operative_section_urls", [])
+        by_url = {}
+        captures = []
         for snap in bundle:
-            yield f"<p>Captured {escape(snap['captured_at_utc'])}<br>{source(state, snap['final_url'])}</p>"
-            yield f"<details><summary>Full captured text</summary><pre>{escape(snap['cleaned_text'])}</pre></details>"
+            urls = (snap.get("requested_url"), snap["final_url"])
+            if (
+                operative
+                and not any(u in operative for u in urls)
+                and not any(c.get("source_url") in urls for c in cells.values())
+            ):
+                continue
+            url = snap["final_url"]
+            title = source_label(url, snap.get("title") or "", snap["cleaned_text"])
+            for u in urls:
+                if u:
+                    by_url[u] = (snap, title)
+            captures.append((url, title, snap))
+
+        citation = row.get("exact_citation", "")
+        start = row.get("start_of_act_url") or next(iter(by_url), "")
+        if not start:
+            start = next(
+                (c["source_url"] for c in cells.values() if c.get("source_url")), ""
+            )
+        links.append(source(state, start, citation) or escape(citation))
+        if len(captures) > 1:
+            links.extend(source(state, url, title) for url, title, _ in captures)
+        elif not captures:
+            links.extend(source(state, u) for u in operative if u != start)
+
+        excerpts = []
+        yield '<ul role="list" class="requirements">'
+        for col in columns:
+            name = col["name"]
+            heading = label(name)
+            cell = cells.get(name, {})
+            yield (
+                f'<li class="requirement"><span><strong>{escape(heading)}:</strong> '
+                f"{escape(finding(cell, heading, row.get('overview', '')))}</span></li>"
+            )
+            url = cell.get("source_url", "")
+            if url not in by_url or not is_official_url(state, url):
+                continue
+            snap, title = by_url[url]
+            context = quote_context(
+                snap["cleaned_text"], cell.get("verbatim_quote", "")
+            )
+            if context:
+                excerpts.append(
+                    f"<p><strong>{escape(heading)}</strong> · {source(state, url, title)}</p>"
+                    f"<p>{context}</p>"
+                )
+        yield "</ul>"
+        if excerpts:
+            topics.append(topic("quotes", "Statutory excerpts", "".join(excerpts)))
+        for i, (url, title, snap) in enumerate(captures):
+            summary = "Full captured statute text"
+            if len(captures) > 1:
+                summary += " · " + title
+            topics.append(
+                topic(
+                    i,
+                    summary,
+                    f"<p>{source(state, url, title)} · Captured {escape(snap['captured_at_utc'][:10])}</p>"
+                    f"<pre>{escape(snap['cleaned_text'])}</pre>",
+                )
+            )
     else:
-        yield from history(row, bundle)
-    yield "</template>"
+        answer = {
+            "confirmed_absence": "No state statute found governing this conduct in the official chapters checked.",
+            "blocked_needs_browser": "Official state portal requires interactive browser access.",
+            "failed_validation": "The captured sections could not support a complete answer.",
+            "unusable_source": "The official source did not provide usable statutory text.",
+            "site_unreachable": "The official site could not be reached.",
+            "stale_unreachable": "The official site could not be reached to refresh the prior capture.",
+            "missing": "This survey does not include this state.",
+        }.get(status, "The survey could not establish a rule for this state.")
+        yield f'<p class="answer">{answer}</p>'
+        if status != "missing":
+            topics.append(
+                topic(
+                    "sources", "Official sources checked", "".join(history(row, bundle))
+                )
+            )
+            links.append(
+                source(state, load_routes()[state].entry_url, "Official state portal")
+            )
+    if topics:
+        yield '<div class="topics">' + "".join(topics) + "</div>"
+    yield '<div class="citation"><div class="primaryLinks"><div class="links">'
+    yield "".join(dict.fromkeys(links))
+    yield "</div></div></div></template>"
 
 
 def comparison_rows(summary):
@@ -218,12 +384,9 @@ def render_html(summary, *, bundles=None, compare=None):
                 *(c.get("finding", "") for c in row.get("columns", [])),
             ]
         )
-        rows[state]["findings"] = {
-            c["name"]: c.get("finding", "")
-            for c in row.get("columns", [])
-            if c["value"] == "not_in_section"
-        }
         proofs.extend(proof(row, columns, bundles.get(state, [])))
+    for state in sorted(load_routes().keys() - rows.keys()):
+        proofs.extend(proof({"state": state, "status": "missing"}, columns, []))
     data = {
         "names": {k: v.name for k, v in load_routes().items()},
         "rows": rows,
@@ -233,11 +396,18 @@ def render_html(summary, *, bundles=None, compare=None):
         ],
         "compare": comparison_rows(compare) if compare else None,
     }
+    title = escape(brief.get("topic") or brief.get("prompt") or "Statute survey")
     fields = {
-        "topic": escape(brief.get("topic", "Statute survey")),
+        "title": title,
+        "hidden": " hidden" if len(columns) < 2 else "",
+        "options": "".join(
+            f'<option value="{escape(c["name"])}"'
+            + (" selected" if c["name"] == "consent" else "")
+            + f">{escape(label(c['name']))}</option>"
+            for c in columns
+        ),
         "scope": escape(brief.get("conduct_scope", "")),
-        "prompt": escape(brief.get("prompt", "")),
-        "count": f"{sum(r['status'] == 'found' for r in rows.values())} / {len(rows)}",
+        "prompt": escape(brief.get("prompt") or "") or title,
         "rules": "\n".join(rules(brief)),
         "exclusions": "<p>Exclusions · "
         + escape(", ".join(brief["exclusions"]))
